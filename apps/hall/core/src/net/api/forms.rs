@@ -3,7 +3,7 @@
 use serde::Deserialize;
 
 use crate::billing::Band;
-use crate::check::{Exact, Few, Id, Minute, Money, Obj, Text, Whole};
+use crate::check::{Exact, Few, Id, Minute, Money, Obj, Text, Whole, pair_code};
 use crate::hall::{
     AppsControl, BookingRules, Buy, DiscountRules, GuestEdit, GuestRules, Item, NewBooking, NewGame, NewGuest, NewPackage, NewSale, NewStaff, Part, Payment,
     ReferralRules, Rights, Role, StaffEdit, Tier,
@@ -11,6 +11,7 @@ use crate::hall::{
 use crate::hall::{BookingId, GuestId, PackageId, PcId, ProductId, SessionId};
 use crate::net::kassa::NewSession;
 use crate::protocol::{GameKind, PowerAction};
+use crate::updates::is_version;
 
 type Minutes = Whole<1, 4320>;
 type Sum = Whole<1, 1_000_000_000>;
@@ -428,6 +429,12 @@ impl From<GuestNew> for NewGuest {
     }
 }
 
+/// Версия выпуска: числа через точку
+fn release<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<String>, D::Error> {
+    let v = Option::<String>::deserialize(d)?;
+    if v.as_ref().is_none_or(|v| is_version(v)) { Ok(v) } else { Err(serde::de::Error::custom("версия")) }
+}
+
 /// Поле обязано быть, хоть и `null`: пропустить его — ошибка
 fn named<'de, D: serde::Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
     Option::deserialize(d)
@@ -486,6 +493,28 @@ impl TopUp {
         let sum = |m: Option<Money>| m.map_or(0, Whole::get);
         Payment { cash: sum(self.payment.0.cash), card: sum(self.payment.0.card), ..Payment::default() }
     }
+}
+
+/// Сумма онлайн-пополнения: пределы — сайта
+#[derive(Deserialize)]
+pub struct OnlineTopup {
+    pub amount: Whole<1000, 10_000_000>,
+}
+
+#[derive(Deserialize)]
+pub struct Rollout {
+    /// `null` — остановить раздачу
+    #[serde(deserialize_with = "release")]
+    pub version: Option<String>,
+    #[serde(default)]
+    pub auto: bool,
+}
+
+/// Шесть цифр с сайта
+#[derive(Deserialize)]
+pub struct Pair {
+    #[serde(deserialize_with = "pair_code")]
+    pub code: String,
 }
 
 #[derive(Deserialize)]

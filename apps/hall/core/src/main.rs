@@ -1,6 +1,6 @@
-//! Касса на Rust, пока для проверок: в клубах работает сервер на Node.js. Нет обмена с сайтом, лицензии и обновлений
-//! (часть 7), службы Windows и установщика (часть 8). Настройки — те же переменные, что у нынешней: `HALL_DB`,
-//! `HALL_BACKUP_DIR`, `HALL_PORT`, `HALL_DISCOVERY_PORT`, и `HALL_UI` — папка собранного экрана.
+//! Касса на Rust, пока для проверок: в клубах работает сервер на Node.js. Нет службы Windows и
+//! установщика (часть 8). Настройки — те же переменные, что у нынешней: `HALL_DB`,
+//! `HALL_BACKUP_DIR`, `HALL_PORT`, `HALL_DISCOVERY_PORT`, `HALL_CLOUD_URL`, и `HALL_UI` — папка собранного экрана.
 
 use std::env::var;
 use std::net::Ipv4Addr;
@@ -11,10 +11,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tillo_hall_core::backup::{Backups, apply_pending_restore};
 use tillo_hall_core::db::Db;
 use tillo_hall_core::hall::Hall;
+use tillo_hall_core::keys;
+use tillo_hall_core::license::PublicKey;
 use tillo_hall_core::net::api::{App, Gate, House};
 use tillo_hall_core::net::discovery::{self, Discovery};
+use tillo_hall_core::net::site::{Cloud, SITE, SiteOptions};
 use tillo_hall_core::net::ui::Ui;
 use tillo_hall_core::net::{Kassa, Options, cert, front};
+use tillo_hall_core::secrets::Sealer;
+use tillo_hall_core::updates::Updates;
 use tokio::net::TcpListener;
 use tokio::signal::ctrl_c;
 use tokio::sync::Notify;
@@ -51,6 +56,15 @@ async fn daily_backups(db: PathBuf, dir: PathBuf) {
     }
 }
 
+/// Раздача, начатая до перезапуска, продолжается — если выпуск по-прежнему цел
+async fn offer_again(kassa: &Kassa, updates: Arc<Updates>) {
+    let Ok(Some(r)) = kassa.hall.ask(|h, _| h.rollout()).await else { return };
+    let found = spawn_blocking(move || updates.get(&r.version).map(|u| u.map(|u| u.offer(r.auto)))).await;
+    if let Ok(Ok(Some(offer))) = found {
+        drop(kassa.hall.ask(move |h, _| h.offer_update(Some(offer))).await);
+    }
+}
+
 #[tokio::main]
 async fn main() -> Fallible<()> {
     let db_path = std::path::absolute(var("HALL_DB").unwrap_or_else(|_| "hall.db".to_owned()))?;
@@ -62,7 +76,8 @@ async fn main() -> Fallible<()> {
         eprintln!("[backup] копия базы не поставлена, работаем на прежней: {e}");
         None
     });
-    let mut hall = Hall::new(Db::open(&db_path)?, TZ)?;
+    let sealer = Sealer::from_file(&home.join("kassa.secret"))?;
+    let mut hall = Hall::new(Db::open(&db_path)?, TZ)?.with_sealer(sealer)?.with_license(PublicKey::from_pem(keys::LICENSE))?;
     hall.started(now(), restored.is_some())?;
     let tls = cert::tls(&mut hall)?;
 
@@ -72,7 +87,25 @@ async fn main() -> Fallible<()> {
     };
     let listener = TcpListener::bind((Ipv4Addr::UNSPECIFIED, port("HALL_PORT", 4780)?)).await?;
     let port_now = listener.local_addr()?.port();
-    let kassa = Kassa::new(hall, Arc::new(now), Options::default(), None, None)?;
+    let kassa = Kassa::new(hall, Arc::new(now), Options::default(), None)?;
+    // Нет сайта или адрес неверный — касса работает и без него
+    let machine = gethostname::gethostname().to_string_lossy().chars().take(100).collect();
+    let url = var("HALL_CLOUD_URL").unwrap_or_else(|_| SITE.to_owned());
+    // `off` — без сайта вовсе: показ и проверки
+    let cloud = if url == "off" {
+        None
+    } else {
+        let options = SiteOptions { url, version: env!("CARGO_PKG_VERSION").to_owned(), machine, ..SiteOptions::default() };
+        Cloud::start(kassa.clone(), options).inspect_err(|e| eprintln!("[site] {e}")).ok()
+    };
+    if let Some(cloud) = cloud.clone() {
+        kassa.topups_by(Arc::new(move |guest, amount| {
+            let cloud = cloud.clone();
+            Box::pin(async move { cloud.pay_link(guest, amount).await })
+        }));
+    }
+    let updates = Arc::new(Updates::new(home.join("updates"), PublicKey::from_pem(keys::RELEASE))?);
+    offer_again(&kassa, updates.clone()).await;
     let restart = Arc::new(Notify::new());
     let house = House {
         port: port_now,
@@ -80,11 +113,12 @@ async fn main() -> Fallible<()> {
         backups: Some((db_path.clone(), Backups::new(&db_path, &backup_dir, TZ))),
         restart: Some(restart.clone()),
         gate: Gate::default(),
+        updates: Some(updates),
     };
     println!("Касса: экран — http://localhost:{port_now}, с других устройств — https://<адрес кассы>:{port_now}");
     println!("Отпечаток сертификата кассы: {}", tls.fingerprint);
 
-    let app = App { kassa: kassa.clone(), house: Arc::new(house) };
+    let app = App { kassa: kassa.clone(), cloud, house: Arc::new(house) };
     tokio::spawn(front::listen(listener, tls, front::routes(app, ui), front::is_loopback));
     tokio::spawn(kassa.clone().keep_time());
     tokio::spawn(daily_backups(db_path, backup_dir));

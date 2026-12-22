@@ -832,7 +832,7 @@ export class Hall {
       if (!r) throw new HallError('RELEASE_BAD', 'Этот выпуск нельзя раздавать: нет проверенной подписи или файла');
       this.db.run(`INSERT INTO settings (key, value) VALUES ('updateRollout', ?) ON CONFLICT (key) DO UPDATE SET value = excluded.value`, JSON.stringify({ version, auto }));
     }
-    this.log('update.rollout', { operator, data: { version, auto } });
+    this.log('update.rollout', { operator, data: { version, auto: version !== null && auto } });
     this.syncAll();
   }
 

@@ -11,9 +11,13 @@ mod check;
 pub mod db;
 pub mod errors;
 pub mod hall;
+pub mod keys;
+pub mod license;
 pub mod net;
 #[cfg(debug_assertions)]
 mod plans;
 pub mod protocol;
 pub mod secrets;
+mod time;
+pub mod updates;
 mod words;

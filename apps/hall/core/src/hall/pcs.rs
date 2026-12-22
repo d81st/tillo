@@ -69,9 +69,15 @@ fn check_mac(input: &str) -> Result<String> {
 }
 
 /// Новый компьютер внутри записи
-pub(super) fn insert(c: &Tx, by: By, name: &str, zone: &str, mac: &str) -> Result<PcId> {
+pub(super) fn insert(c: &Tx, by: By, name: &str, zone: &str, mac: &str, room: Option<i64>) -> Result<PcId> {
     let mac = check_mac(mac)?;
     let name = free_name(c, name, None)?;
+    if let Some(room) = room {
+        let have: i64 = one(c, "SELECT COUNT(*) FROM pcs WHERE removed_at IS NULL", [], |r| r.get(0))?.unwrap_or(0);
+        if have >= room {
+            return Err(Error::hall(Code::LicensePcs, format!("По лицензии можно подключить компьютеров: {room}. Больше — после расширения лицензии.")));
+        }
+    }
     run(
         c,
         "INSERT INTO pcs (ext_id, name, zone, sort, created_at, mac) VALUES (?1, ?2, ?3, (SELECT COALESCE(MAX(sort), 0) + 1 FROM pcs), ?4, ?5)",
@@ -92,8 +98,9 @@ pub struct AddedPc {
 impl Hall {
     /// Новый компьютер и код, который вводят на нём при первом запуске программы
     pub fn add_pc(&mut self, by: By, name: &str, zone: &str, mac: &str) -> Result<AddedPc> {
+        let room = self.license.room(by.now);
         self.write(|c| {
-            let id = insert(c, by, name, zone, mac)?;
+            let id = insert(c, by, name, zone, mac, room)?;
             Ok((AddedPc { id, pair: new_code(c, by.now, id)? }, vec![]))
         })
     }

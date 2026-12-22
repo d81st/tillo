@@ -36,7 +36,7 @@
   Свои проверки: `cd apps/hall && npx tsc --noEmit && npm test && npm run ui:build`; посмотреть экран —
   `npm run playground` (живой зал на имитаторах). К сайту не подключён и на Render не собирается.
 - `apps/hall/core/` — сервер зала на Rust, переносится по частям рядом с Node.js (план — `docs/HALL_RUST_REVIEW.md`, раздел 3; учебник, глава 43).
-  Правильный ответ — нынешний TypeScript. Меняешь `billing.ts`, `protocol.ts`, `secrets.ts`, `backup.ts`, `guests.ts`, `bookings.ts`, `bar.ts`, `staff.ts`, `links.ts`, `report.ts`, `games.ts`, `hall.ts` — меняй и Rust (`core/src/hall/`, сверка `core/cases/hall.test.ts`); `agents.ts`, `transport.ts`, `discovery.ts`, `wol.ts`, `cert.ts` — `core/src/net/` (сверка `core/cases/link.test.ts`); `api.ts` — `core/src/net/api/` (сверка `core/cases/api.test.ts`); новый шаг базы в `db.ts` —
+  Правильный ответ — нынешний TypeScript. Меняешь `billing.ts`, `protocol.ts`, `secrets.ts`, `backup.ts`, `guests.ts`, `bookings.ts`, `bar.ts`, `staff.ts`, `links.ts`, `report.ts`, `games.ts`, `hall.ts` — меняй и Rust (`core/src/hall/`, сверка `core/cases/hall.test.ts`); `agents.ts`, `transport.ts`, `discovery.ts`, `wol.ts`, `cert.ts` — `core/src/net/` (сверка `core/cases/link.test.ts`); `api.ts` — `core/src/net/api/` (сверка `core/cases/api.test.ts`); `cloud.ts`, `cloud-live.ts`, `license.ts`, `updates.ts` — `core/src/net/site/`, `hall/site.rs`, `license.rs`, `updates.rs` (сверка `core/cases/cloud.test.ts`); новый шаг базы в `db.ts` —
   отправить и `core/src/schema.sql` (его пишет `core:cases`). На Rust номер строки — свой тип (`hall/ids.rs`), слово с конечным списком — перечисление (`words.rs`), запись — только через `Tx` (`db.rs`). Запрос, который читает растущую таблицу (сессии, журнал, деньги…) целиком, проверки не пропускают (`scripts/plans.mjs`, `core/src/plans.rs`): нужен указатель. Проверка: `cd apps/hall && npm run core:cases && (cd core && cargo fmt --check &&
   cargo clippy --all-targets && cargo test) && npm run core:base`.
 - `apps/hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`
@@ -60,6 +60,10 @@
   `docs/PLATFORM_PLAN.md`, раздел 9. Отложены: сейчас улучшаем и оптимизируем то, что уже есть.
 - **Перенос на Rust — не копия** (пожелание владельца 22.12): поведение прежнее (его держит сверка), а устройство — лучшее, что даёт Rust: ошибки, которые
   ловит компилятор, работа на нескольких ядрах, меньше памяти.
+- **Rust: идея — от владельца, как сделать — решает Claude** (пожелание владельца 22.12: с Rust он знаком мало, пришёл к нему через Tauri, поэтому его
+  предложения по технике — не указание, а повод подумать). Прежде чем писать своё — поискать готовое в интернете и в документации, выбрать лучшее для проекта и
+  сказать почему; искать и то, что ещё может пригодиться кассе. Остальные части (сайт, программа ПК, нынешняя касса) при этом не ломать: идём по порядку, не
+  спеша, найденные ошибки исправляем попутно.
 - **Программы, которые ставятся на компьютер отдельно, для других бизнесов тоже делаем на Rust** (решение владельца 22.12, приоритет) — по образцу
   кассы ПК-клуба: сервер на Rust с базой SQLite, экран на SolidJS в окне Tauri (`docs/PLATFORM_PLAN.md`, раздел 9).
 - Компьютеры ПК-клуба на сайт точками не возвращать: ими управляет отдельное клиентское приложение

@@ -340,6 +340,8 @@ export class Cloud {
     this.sentStatuses = '';
     this.sentBalances.clear();
     this.lastError = null;
+    this.skew = null;
+    this.licenseError = null;
     return this.sync();
   }
 
@@ -362,6 +364,8 @@ export class Cloud {
     this.hangUp();
     this.lastError = null;
     this.skew = null;
+    this.licenseError = null;
+    this.online = null;
   }
 
   /* ---------- Обмен ---------- */
@@ -517,7 +521,7 @@ export class Cloud {
       this.licenseError = null;
     } catch (err) {
       // Сеть недоступна или лицензия не принята — последняя принятая остаётся; причину видно в состоянии лицензии
-      this.licenseError = err instanceof HallError ? err.message : null;
+      if (err instanceof HallError) this.licenseError = err.message;
     }
   }
 

@@ -1,6 +1,7 @@
 import { generateKeyPairSync } from 'node:crypto';
 import { readFileSync, writeFileSync } from 'node:fs';
-import { createServer } from 'node:http';
+import { createServer, type RequestListener } from 'node:http';
+import { createServer as createSecure } from 'node:https';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 import { WebSocketServer } from 'ws';
@@ -64,6 +65,8 @@ export interface Site {
   loseAnswer: boolean;
   /** Сессии, которые сайт отклоняет: номер → причина */
   reject: Map<string, string>;
+  /** То же, но по содержимому: у двух касс номера разные */
+  rejectIf: ((item: any) => string | null) | null;
   /** Отклонять всё с суммой больше этой — как «сессию из будущего» при сбитых часах */
   now: () => number;
   /** Подставить поломку: «POST /shifts» или путь → код ответа */
@@ -82,10 +85,10 @@ export interface Site {
 
 export const licenseKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
-export async function fakeSite(now: () => number): Promise<Site> {
+export async function fakeSite(now: () => number, tls?: { key: string; cert: string }): Promise<Site> {
   const site: Site = {
     url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, topupGets: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, license: null, licenseMachines: [], onlineOn: true, online: new Map(),
-    posts: 0, down: false, loseAnswer: false, reject: new Map(), now, broken: new Map(), calls: [], heard: [], slowMs: 0, sockets: false, tell: () => {}, kick: () => {}, close: async () => {},
+    posts: 0, down: false, loseAnswer: false, reject: new Map(), rejectIf: null, now, broken: new Map(), calls: [], heard: [], slowMs: 0, sockets: false, tell: () => {}, kick: () => {}, close: async () => {},
   };
   /** Ответ сайта; null — связь оборвалась, ответа не будет */
   const answer = (method: string, path: string, query: URLSearchParams, key: string, body: any): { status: number; data: unknown } | null => {
@@ -128,7 +131,7 @@ export async function fakeSite(now: () => number): Promise<Site> {
       site.posts++;
       const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
       for (const s of body.sessions) {
-        const why = site.reject.get(s.extId) ?? (s.cash + s.card + s.other + (s.balance ?? 0) !== s.amount ? 'Наличные + карта + прочее + баланс не равны сумме' : null);
+        const why = site.reject.get(s.extId) ?? site.rejectIf?.(s) ?? (s.cash + s.card + s.other + (s.balance ?? 0) !== s.amount ? 'Наличные + карта + прочее + баланс не равны сумме' : null);
         if (why) out.rejected.push({ extId: s.extId, error: why });
         else if (site.sessions.has(s.extId)) out.duplicates.push(s.extId);
         else {
@@ -142,7 +145,7 @@ export async function fakeSite(now: () => number): Promise<Site> {
     if (method === 'POST' && path === '/topups') {
       const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
       for (const t of body.topups) {
-        const why = site.reject.get(t.extId) ?? (t.cash + t.card + t.other !== t.amount ? 'Наличные + карта + прочее не равны сумме' : null);
+        const why = site.reject.get(t.extId) ?? site.rejectIf?.(t) ?? (t.cash + t.card + t.other !== t.amount ? 'Наличные + карта + прочее не равны сумме' : null);
         if (why) out.rejected.push({ extId: t.extId, error: why });
         else if (site.topups.has(t.extId)) out.duplicates.push(t.extId);
         else {
@@ -155,7 +158,8 @@ export async function fakeSite(now: () => number): Promise<Site> {
     if (method === 'POST' && path === '/shifts') {
       const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
       for (const sh of body.shifts) {
-        if (site.reject.has(sh.extId)) out.rejected.push({ extId: sh.extId, error: site.reject.get(sh.extId)! });
+        const why = site.reject.get(sh.extId) ?? site.rejectIf?.(sh);
+        if (why) out.rejected.push({ extId: sh.extId, error: why });
           else if (site.shifts.has(sh.extId)) out.duplicates.push(sh.extId);
         else {
           site.shifts.set(sh.extId, sh);
@@ -184,7 +188,9 @@ export async function fakeSite(now: () => number): Promise<Site> {
     if (method === 'POST' && path === '/bar-sales') {
       const out = { accepted: [] as string[], duplicates: [] as string[], rejected: [] as Array<{ extId: string; error: string }> };
       for (const b of body.sales) {
-        if (site.barSales.has(b.extId)) out.duplicates.push(b.extId);
+        const why = site.rejectIf?.(b);
+        if (why) out.rejected.push({ extId: b.extId, error: why });
+        else if (site.barSales.has(b.extId)) out.duplicates.push(b.extId);
         else {
           site.barSales.set(b.extId, b);
           for (const it of b.items) {
@@ -220,7 +226,7 @@ export async function fakeSite(now: () => number): Promise<Site> {
     }
     return send(404, { error: 'Нет такого адреса' });
   };
-  const server = createServer((req, res) => {
+  const listener: RequestListener = (req, res) => {
     let text = '';
     req.setEncoding('utf8');
     req.on('data', (c: string) => (text += c)).on('end', () => {
@@ -233,7 +239,8 @@ export async function fakeSite(now: () => number): Promise<Site> {
       if (site.slowMs) setTimeout(go, site.slowMs);
       else go();
     });
-  });
+  };
+  const server = tls ? createSecure(tls, listener) : createServer(listener);
   const wss = new WebSocketServer({ noServer: true });
   server.on('upgrade', (req, socket, head) => {
     const key = String(req.headers['x-app-key'] ?? '');
@@ -250,8 +257,8 @@ export async function fakeSite(now: () => number): Promise<Site> {
   });
   site.tell = (news) => wss.clients.forEach((ws) => ws.send(JSON.stringify({ t: 'news', ...news })));
   site.kick = (code) => wss.clients.forEach((ws) => ws.close(code));
-  await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
-  site.url = `http://127.0.0.1:${(server.address() as AddressInfo).port}`;
+  await new Promise<void>((resolve) => server.listen(0, tls ? 'localhost' : '127.0.0.1', resolve));
+  site.url = `${tls ? 'https://localhost' : 'http://127.0.0.1'}:${(server.address() as AddressInfo).port}`;
   site.close = () =>
     new Promise<void>((resolve) => {
       for (const ws of wss.clients) ws.terminate();

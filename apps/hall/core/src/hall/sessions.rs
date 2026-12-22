@@ -259,6 +259,11 @@ fn segments(c: &Connection, id: SessionId) -> Result<Vec<Segment>> {
     all(c, "SELECT from_ms, to_ms FROM session_segments WHERE session_id = ?1 ORDER BY id", [id], |r| Ok(Segment { from: r.get(0)?, to: r.get(1)? }))
 }
 
+/// Сколько минут сыграно к `now`
+pub(super) fn played(c: &Connection, id: SessionId, now: i64) -> Result<i64> {
+    Ok(played_minutes(&segments(c, id)?, now))
+}
+
 fn session(c: &Connection, id: SessionId) -> Result<Session> {
     one(c, "SELECT * FROM sessions WHERE id = ?1", [id], Session::from_row)?.ok_or_else(|| Error::hall(Code::NotFound, "Сессия не найдена"))
 }
@@ -509,6 +514,7 @@ fn give_back(c: &Tx, by: By, s: &Session, guest: GuestId, back: &Payment, to_bal
 impl Hall {
     /// Первая половина старта: всё проверить и занять компьютер. Время и деньги — после его ответа
     pub fn begin_start(&mut self, by: By, i: &Start, online: bool) -> Result<Starting> {
+        self.license.can_sell(by.now)?;
         let tz = self.tz;
         self.write(|c| {
             let s = begin(c, by, i, 0, online, tz)?;
@@ -522,6 +528,7 @@ impl Hall {
     pub fn begin_login(&mut self, now: i64, pc_id: PcId, answer: &Answer<GuestId>, accept_rules: bool, online: bool) -> Result<LoggedIn> {
         let pc = pc(self.read(), pc_id)?;
         let guest = self.admit(now, pc_id, answer, accept_rules)?;
+        let allowed = self.license.can_sell(now);
         let tz = self.tz;
         self.write(|c| {
             if let Some(s) = guest_session(c, guest.id)? {
@@ -546,6 +553,8 @@ impl Hall {
             let payment = Payment { balance: tariff.price_for_minutes(now, minutes, tz), ..Payment::default() };
             let start =
                 Start { pc_id, guest_name: "", guest_id: Some(guest.id), booking_id: None, ignore_booking: false, buy: Some(Buy::Time { minutes }), payment };
+            // Вернуться в свою сессию можно и с кончившейся лицензией, начать новую — нет
+            allowed?;
             let s = begin(c, By { now, operator: GUEST }, &start, lend, online, tz)?;
             Ok((LoggedIn::Starting(Starting { by_login: true, ..s }), vec![pc_id]))
         })
@@ -766,6 +775,7 @@ impl Hall {
     pub fn tick(&mut self, now: i64) -> Result<Ticked> {
         let mut out = Ticked::default();
         out.trouble.extend(self.alive(now).err());
+        out.trouble.extend(self.touch_license(now).err());
         out.trouble.extend(self.clear_coming(now).err());
         out.trouble.extend(self.tick_bookings(now).err());
         let due: Vec<SessionId> =

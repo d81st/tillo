@@ -27,10 +27,12 @@ use tokio::time::timeout;
 
 use super::front::SLOW;
 use super::kassa::Kassa;
+use super::site::Cloud;
 use crate::backup::Backups;
 use crate::check::Obj;
 use crate::errors::{Code, Error, Result};
 use crate::hall::{By, Hall, Role, StaffView};
+use crate::updates::Updates;
 
 const BODY_MAX: usize = 256 * 1024;
 const TRIES_MAX: u32 = 20;
@@ -49,11 +51,15 @@ pub struct House {
     /// Кого разбудить, чтобы перезапустить кассу; нет — перезапускает администратор
     pub restart: Option<Arc<Notify>>,
     pub gate: Gate,
+    /// Выпуски программы ПК
+    pub updates: Option<Arc<Updates>>,
 }
 
 #[derive(Clone)]
 pub struct App {
     pub kassa: Kassa,
+    /// Связь с сайтом; нет — касса живёт сама по себе
+    pub cloud: Option<Cloud>,
     pub house: Arc<House>,
 }
 
@@ -146,7 +152,7 @@ fn status_of(code: Code) -> StatusCode {
         | Code::OnlineOff
         | Code::PricesFromSite => StatusCode::CONFLICT,
         Code::Locked | Code::RateLimit => StatusCode::TOO_MANY_REQUESTS,
-        Code::Stopped => StatusCode::SERVICE_UNAVAILABLE,
+        Code::Stopped | Code::CloudDown => StatusCode::SERVICE_UNAVAILABLE,
         Code::Internal => StatusCode::INTERNAL_SERVER_ERROR,
         Code::Ambiguous
         | Code::BadBackup
@@ -185,7 +191,17 @@ fn status_of(code: Code) -> StatusCode {
         | Code::Unlimited
         | Code::Validation
         | Code::WakeFailed
-        | Code::WrongZone => StatusCode::BAD_REQUEST,
+        | Code::WrongZone
+        | Code::AppRevoked
+        | Code::BadCode
+        | Code::Cloud
+        | Code::CloudError
+        | Code::LicenseBad
+        | Code::LicenseExpired
+        | Code::LicenseOld
+        | Code::LicensePcs
+        | Code::NeedOnline
+        | Code::NotHallStaff => StatusCode::BAD_REQUEST,
     }
 }
 
@@ -351,6 +367,8 @@ pub(super) fn routes(app: App) -> Router {
     let open = Router::new()
         .route("/status", get(routes::status))
         .route("/login", post(routes::login))
+        // Файл выпуска для компьютера зала: он входит своим ключом, а не как сотрудник
+        .route("/pc-update/{version}", get(routes::pc_update))
         .merge(Router::new().route("/setup", post(routes::setup)).route_layer(from_fn(this_computer)));
     let staff = routes::staff().route_layer(locked.clone());
     let admin = routes::admin().route_layer(from_fn(admin_only)).route_layer(locked);

@@ -15,7 +15,7 @@
     "start": "node --disable-warning=ExperimentalWarning --import tsx src/main.ts",
     "watch": "node --disable-warning=ExperimentalWarning --import tsx src/main.ts --watch",
     "core:cases": "node --disable-warning=ExperimentalWarning --import tsx core/cases/record.ts",
-    "core:base": "node --disable-warning=ExperimentalWarning --import tsx --import ./scripts/plans.mjs --test core/cases/base.test.ts core/cases/hall.test.ts core/cases/api.test.ts && node --disable-warning=ExperimentalWarning --import tsx --import ./scripts/plans.mjs --test core/cases/link.test.ts",
+    "core:base": "node --disable-warning=ExperimentalWarning --import tsx --import ./scripts/plans.mjs --test core/cases/base.test.ts core/cases/hall.test.ts core/cases/api.test.ts core/cases/cloud.test.ts && node --disable-warning=ExperimentalWarning --import tsx --import ./scripts/plans.mjs --test core/cases/link.test.ts",
     "kassa:exe": "node scripts/build-kassa-exe.mjs",
     "bundle": "esbuild src/main.ts --bundle --platform=node --target=node22 --format=esm --outfile=dist/kassa.mjs --external:bufferutil --external:utf-8-validate --log-level=warning \"--banner:js=import { createRequire as __tilloRequire } from 'node:module'; const require = __tilloRequire(import.meta.url);\""
   },

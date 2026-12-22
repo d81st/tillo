@@ -47,7 +47,7 @@ fn trouble(c: &Connection, sql: &str) -> rusqlite::Result<Vec<String>> {
     while let Some(r) = rows.next()? {
         let step: String = r.get("detail")?;
         let whole = step.strip_prefix("SCAN ").and_then(|s| s.split(' ').next()).is_some_and(|t| grows(sql, t));
-        if whole && !SMALL.iter().any(|i| step.ends_with(i)) {
+        if whole && !SMALL.iter().any(|i| step.ends_with(i)) && !step.ends_with("_unsynced") {
             bad.push(step);
         }
     }

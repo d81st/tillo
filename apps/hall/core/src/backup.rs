@@ -12,10 +12,10 @@ use serde::Serialize;
 
 use crate::db::Db;
 use crate::errors::{Code, Error, Result};
+use crate::time::stamp;
 
 const KEEP: usize = 14;
 const KEEP_BEFORE_RESTORE: usize = 3;
-const DAY: i64 = 86_400_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "kebab-case")]
@@ -226,26 +226,6 @@ fn kind_of(name: &str) -> Option<Kind> {
     [Kind::Daily, Kind::Manual, Kind::BeforeRestore]
         .into_iter()
         .find(|k| rest.strip_prefix(k.name()).is_some_and(|n| n.is_empty() || n.strip_prefix('-').is_some_and(|n| !n.is_empty() && digits(n, n.len()))))
-}
-
-/// `20261120-143005` — по часам клуба
-fn stamp(now: i64, tz: i64) -> String {
-    let local = now + tz * 60_000;
-    let (y, m, d) = civil(local.div_euclid(DAY));
-    let s = local.rem_euclid(DAY) / 1000;
-    format!("{y}{m:02}{d:02}-{:02}{:02}{:02}", s / 3600, s / 60 % 60, s % 60)
-}
-
-/// Год, месяц и число по номеру дня от 1970-01-01. Счёт — от 1 марта: високосный день тогда последний в году
-fn civil(days: i64) -> (i64, i64, i64) {
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z.rem_euclid(146_097);
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    (yoe + era * 400 + i64::from(m <= 2), m, doy - (153 * mp + 2) / 5 + 1)
 }
 
 fn marker_of(db_path: &Path) -> PathBuf {

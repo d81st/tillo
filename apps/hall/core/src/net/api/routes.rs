@@ -3,13 +3,18 @@
 use std::collections::HashMap;
 use std::time::Duration;
 
-use axum::extract::{Query, State};
+use axum::body::Body;
+use axum::extract::{Path, Query, State};
 use axum::http::HeaderMap;
+use axum::http::header::{CONTENT_LENGTH, CONTENT_TYPE};
+use axum::response::IntoResponse;
 use axum::routing::{get, post, put};
 use axum::{Extension, Json, Router};
 use serde::Serialize;
 use serde_json::{Value, json};
+use tokio::fs::File;
 use tokio::task::spawn_blocking;
+use tokio_util::io::ReaderStream;
 
 use super::{Answer, App, Form, Nth, Peer, Who, done, forms, token_of};
 use crate::backup::{Backups, Kind};
@@ -17,13 +22,16 @@ use crate::billing::Tariff;
 use crate::check::{Exact, Id, Text, Whole};
 use crate::db::Db;
 use crate::errors::{Code, Error, Result};
-use crate::hall::{BookingId, GameId, GuestId, PackageId, PcId, SessionId, ShiftId, StaffId};
+use crate::hall::{BookingId, GameId, GuestId, PackageId, PcId, SessionId, ShiftId, StaffId, TopupId};
 use crate::hall::{
     Buy, Hall, MapPc, NewBooking, NewGuest, NewPackage, NewSale, NewStaff, Package, Part, Right, Rights, Role, ShiftView, StaffEdit, Switch, Tier,
 };
+use crate::license::LicenseStatus;
 use crate::net::kassa::Kassa;
 use crate::net::link::Reported;
+use crate::net::site::{Cloud, CloudBrief};
 use crate::net::wake::adapters;
+use crate::updates::Updates;
 
 type Args = Query<HashMap<String, String>>;
 
@@ -32,7 +40,7 @@ pub fn staff() -> Router<App> {
     Router::new()
         .route("/logout", post(logout))
         .route("/me", get(me))
-        .route("/license", get(|| async { Json(license()) }))
+        .route("/license", get(license))
         .route("/hall", get(hall))
         // Правила клуба: видит каждый, меняет администратор
         .route("/rights", get(|State(app): State<App>, who: Who| async move { app.act(who, |h, _, _| h.rights()).await }))
@@ -95,8 +103,8 @@ pub fn staff() -> Router<App> {
         )
         .route("/guests/{id}/credit", post(credit))
         .route("/guests/{id}/payout", post(payout))
-        .route("/guests/{id}/online-topup", post(no_cloud))
-        .route("/online-topups/{id}", get(no_cloud))
+        .route("/guests/{id}/online-topup", post(online_topup))
+        .route("/online-topups/{id}", get(check_topup))
         // Смена и журнал
         .route("/shifts", get(shifts))
         .route("/shifts/{id}/report", get(shift_report))
@@ -105,9 +113,9 @@ pub fn staff() -> Router<App> {
         .route("/shift/close", post(close_shift))
         .route("/journal", get(|State(app): State<App>, who: Who| async move { app.act(who, |h, _, role| h.journal_for(role, 200)).await }))
         .route("/links", get(links))
-        // Связь с сайтом — часть 7
-        .route("/cloud", get(|| async { Json(json!({ "enabled": false })) }))
-        .route("/cloud/sync", post(no_cloud))
+        // Связь с сайтом
+        .route("/cloud", get(cloud))
+        .route("/cloud/sync", post(cloud_sync))
 }
 
 /// То, что меняет только администратор
@@ -154,10 +162,10 @@ pub fn admin() -> Router<App> {
         .route("/network", get(network).put(set_network))
         .route("/staff", get(|State(app): State<App>, who: Who| async move { app.act(who, |h, _, _| h.staff()).await }).post(add_staff))
         .route("/staff/{id}", put(edit_staff))
-        .route("/cloud/guests", post(no_cloud))
-        .route("/cloud/pair", post(no_cloud))
-        .route("/cloud/unlink", post(no_cloud))
-        .route("/cloud/retry", post(no_cloud))
+        .route("/cloud/guests", post(cloud_guests))
+        .route("/cloud/pair", post(cloud_pair))
+        .route("/cloud/unlink", post(cloud_unlink))
+        .route("/cloud/retry", post(cloud_retry))
 }
 
 /* ============================== Вход ============================== */
@@ -193,7 +201,15 @@ async fn enter(kassa: &Kassa, login: String, password: String) -> Answer<impl Se
 pub async fn login(State(app): State<App>, Extension(peer): Extension<Peer>, Form(f): Form<forms::Login>) -> Answer<impl Serialize> {
     let ip = peer.0.ip();
     app.house.gate.check(ip)?;
-    let out = enter(&app.kassa, f.login.take(), f.password.take()).await;
+    let (login, password) = (f.login.take(), f.password.take());
+    let out = async {
+        // Логин Tillo проверяет сайт, свой — касса
+        if let Some(cloud) = &app.cloud {
+            cloud.staff_login(&login, &password).await?;
+        }
+        enter(&app.kassa, login, password).await
+    };
+    let out = out.await;
     match &out {
         Ok(_) => app.house.gate.count(ip, true),
         Err(e) if e.code == Code::BadCredentials => app.house.gate.count(ip, false),
@@ -215,26 +231,124 @@ async fn me(State(app): State<App>, who: Who) -> Answer {
     Ok(Json(out))
 }
 
-/// Лицензия, обмен с сайтом и выпуски программы ПК — часть 7: пока ответ такой же, как у кассы без сайта
-fn license() -> Value {
-    json!({ "state": "off", "pcs": null, "until": null, "plan": null, "message": "Проверка лицензии не включена: касса работает без ограничений.", "error": null })
+#[derive(Serialize)]
+struct License {
+    #[serde(flatten)]
+    status: LicenseStatus,
+    /// Почему последняя присланная сайтом лицензия не принята
+    error: Option<String>,
 }
 
-async fn no_cloud(_: Who) -> Answer {
-    Err(Error::hall(Code::NoCloud, "В этой кассе связь с сайтом выключена").into())
+fn license_of(h: &Hall, now: i64, cloud: Option<&Cloud>) -> License {
+    License { status: h.license(now), error: cloud.and_then(Cloud::license_error) }
+}
+
+async fn license(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
+    let cloud = app.cloud.clone();
+    app.act(who, move |h, by, _| Ok(license_of(h, by.now, cloud.as_ref()))).await
+}
+
+/* ============================== Выпуски программы ПК ============================== */
+
+/// Проверка выпуска читает его целиком — в стороне от кассы
+async fn with_updates<T: Send + 'static>(app: &App, f: impl FnOnce(&Updates) -> Result<T> + Send + 'static) -> Result<Option<T>> {
+    let Some(updates) = app.house.updates.clone() else { return Ok(None) };
+    spawn_blocking(move || f(&updates)).await.unwrap_or_else(|_| Err(Error::hall(Code::Internal, "Выпуски не читаются"))).map(Some)
 }
 
 async fn updates(State(app): State<App>, who: Who) -> Answer {
-    let list = app.work(who, |h, _, _| h.versions()).await?;
+    let releases = with_updates(&app, Updates::list).await?.unwrap_or_default();
+    let (list, rollout) = app.work(who, |h, _, _| Ok((h.versions()?, h.rollout()?))).await?;
     let pcs: Vec<Value> = list
         .into_iter()
         .map(|(id, name, version)| json!({ "id": id, "name": name, "version": version, "online": app.kassa.online(id), "update": app.kassa.reported(id).and_then(|r| r.update) }))
         .collect();
-    Ok(Json(json!({ "enabled": false, "dir": null, "releases": [], "rollout": null, "pcs": pcs })))
+    let updates = app.house.updates.as_ref();
+    Ok(Json(json!({
+        "enabled": updates.is_some_and(|u| u.enabled()),
+        "dir": updates.map(|u| u.dir()),
+        "releases": releases,
+        "rollout": rollout,
+        "pcs": pcs,
+    })))
 }
 
-async fn rollout(_: Who) -> Answer {
-    Err(Error::hall(Code::ReleaseBad, "Этот выпуск нельзя раздавать: нет проверенной подписи или файла").into())
+/// Начать раздачу выпуска всем компьютерам или остановить её
+async fn rollout(State(app): State<App>, who: Who, Form(f): Form<forms::Rollout>) -> Answer {
+    let offer = match f.version {
+        None => None,
+        Some(v) => {
+            let release = with_updates(&app, move |u| u.get(&v)).await?.flatten();
+            Some(release.ok_or_else(|| Error::hall(Code::ReleaseBad, "Этот выпуск нельзя раздавать: нет проверенной подписи или файла"))?.offer(f.auto))
+        }
+    };
+    app.just(who, move |h, by, _| h.set_rollout(by, offer)).await
+}
+
+/// Файл выпуска: только компьютеру зала, по его ключу, и только тот, что касса сейчас раздаёт. Отдаётся потоком
+pub async fn pc_update(State(app): State<App>, Path(version): Path<String>, headers: HeaderMap) -> std::result::Result<impl IntoResponse, super::Refusal> {
+    let key = headers.get("x-pc-key").and_then(|k| k.to_str().ok()).filter(|k| k.len() >= 20).unwrap_or("").to_owned();
+    let (known, rollout) = app.kassa.hall.ask(move |h, _| Ok((h.pc_by_key(&key)?.is_some(), h.rollout()?))).await?;
+    if !known {
+        return Err(Error::hall(Code::Auth, "Нет доступа").into());
+    }
+    let release = if rollout.is_some_and(|r| r.version == version) { with_updates(&app, move |u| u.get(&version)).await?.flatten() } else { None };
+    let release = release.ok_or_else(|| Error::hall(Code::NotFound, "Такой выпуск не раздаётся"))?;
+    let file = File::open(&release.path).await.map_err(Error::from)?;
+    let head = [(CONTENT_TYPE, "application/octet-stream".to_owned()), (CONTENT_LENGTH, release.size.to_string())];
+    Ok((head, Body::from_stream(ReaderStream::new(file))))
+}
+
+/* ============================== Связь с сайтом ============================== */
+
+impl App {
+    fn site(&self) -> Result<&Cloud> {
+        self.cloud.as_ref().ok_or_else(|| Error::hall(Code::NoCloud, "В этой кассе связь с сайтом выключена"))
+    }
+}
+
+async fn cloud(State(app): State<App>, who: Who) -> Answer {
+    let Some(cloud) = app.cloud.clone() else { return Ok(Json(json!({ "enabled": false }))) };
+    let (site, items) = app.work(who, |h, _, _| Ok((h.site_view()?, h.site_rejected()?))).await?;
+    let mut out = json!(cloud.with(site));
+    out["enabled"] = json!(true);
+    out["rejectedItems"] = json!(items);
+    Ok(Json(out))
+}
+
+async fn cloud_sync(State(app): State<App>, _: Who) -> Answer<impl Serialize> {
+    Ok(Json(app.site()?.sync(true).await?))
+}
+
+async fn cloud_pair(State(app): State<App>, _: Who, Form(f): Form<forms::Pair>) -> Answer<impl Serialize> {
+    let cloud = app.site()?;
+    Ok(Json(cloud.pair(&f.code).await?))
+}
+
+async fn cloud_unlink(State(app): State<App>, _: Who) -> Answer {
+    app.site()?.unlink().await?;
+    Ok(done())
+}
+
+/// Причину отказа устранили (например, поправили часы) — отклонённое снова встаёт в очередь
+async fn cloud_retry(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
+    app.work(who, |h, _, _| h.site_retry()).await?;
+    Ok(Json(app.site()?.sync(true).await?))
+}
+
+/// После переустановки кассы: гости и балансы, как их помнит сайт
+async fn cloud_guests(State(app): State<App>, _: Who) -> Answer {
+    Ok(Json(json!({ "added": app.site()?.restore_guests().await? })))
+}
+
+async fn online_topup(State(app): State<App>, who: Who, Nth(id): Nth<GuestId>, Form(f): Form<forms::OnlineTopup>) -> Answer<impl Serialize> {
+    let (amount, operator) = (f.amount.get(), who.0.name.clone());
+    app.work(who, move |h, _, _| h.check_topup(amount)).await?;
+    Ok(Json(app.site()?.create_topup(id, amount, operator).await?))
+}
+
+async fn check_topup(State(app): State<App>, _: Who, Nth(id): Nth<TopupId>) -> Answer<impl Serialize> {
+    Ok(Json(app.site()?.check_topup(id).await?))
 }
 
 /* ============================== Зал ============================== */
@@ -247,7 +361,7 @@ struct HallScreen {
     tz_offset_min: i64,
     club: String,
     shift: Option<ShiftView>,
-    license: Value,
+    license: License,
     rights: Rights,
     pcs: Vec<OnMap>,
     tariffs: Vec<Tariff>,
@@ -255,8 +369,8 @@ struct HallScreen {
     bonus_tiers: Vec<Tier>,
     prices_from_site: bool,
     screenshots: bool,
-    /// Связь с сайтом — часть 7
-    cloud: Option<Value>,
+    /// Коротко о связи с сайтом — для значка в шапке
+    cloud: Option<CloudBrief>,
     demo: bool,
 }
 
@@ -269,14 +383,14 @@ struct OnMap {
 }
 
 async fn hall(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
-    let kassa = app.kassa.clone();
+    let (kassa, cloud) = (app.kassa.clone(), app.cloud.clone());
     app.act(who, move |h, by, role| {
         Ok(HallScreen {
             now: by.now,
             tz_offset_min: h.tz(),
             club: h.club_name()?,
             shift: h.current_shift()?.map(|s| h.shift_for(role, s)).transpose()?,
-            license: license(),
+            license: license_of(h, by.now, cloud.as_ref()),
             rights: h.rights_of(role)?,
             pcs: h.map(by.now, |id| kassa.presence(id))?.into_iter().map(|pc| OnMap { reported: kassa.reported(pc.id), pc }).collect(),
             tariffs: h.tariffs()?,
@@ -284,7 +398,7 @@ async fn hall(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
             bonus_tiers: h.bonus_tiers()?,
             prices_from_site: h.prices_from_site()?,
             screenshots: h.screenshots_allowed()?,
-            cloud: None,
+            cloud: cloud.as_ref().map(|c| h.site_view().map(|v| c.with(v).into())).transpose()?,
             demo: false,
         })
     })

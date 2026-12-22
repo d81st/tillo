@@ -84,7 +84,7 @@ fn enrollment(c: &Connection, now: i64) -> Result<Option<Enrollment>> {
 
 /// Компьютер по общему коду: уже заведённый с этим именем машины, но без ключа, или новый. Свой ключ есть — отказ: такой
 /// переподключают его собственным кодом
-fn enroll(c: &Tx, now: i64, e: &Enrollment, machine: &str) -> Result<Option<PcId>> {
+fn enroll(c: &Tx, now: i64, e: &Enrollment, machine: &str, room: Option<i64>) -> Result<Option<PcId>> {
     let known =
         one(c, "SELECT id, key_hash IS NOT NULL FROM pcs WHERE machine = ?1 AND removed_at IS NULL", [cut(machine, 100)], |r| Ok((r.get(0)?, r.get(1)?)))?;
     if let Some((id, has_key)) = known {
@@ -100,7 +100,7 @@ fn enroll(c: &Tx, now: i64, e: &Enrollment, machine: &str) -> Result<Option<PcId
         n += 1;
     }
     let by = By { now, operator: "" };
-    match insert(c, by, &name, &e.zone, "") {
+    match insert(c, by, &name, &e.zone, "", room) {
         Ok(id) => Ok(Some(id)),
         Err(Error::Hall { code, .. }) => {
             log(c, by, "pc.enroll_refused", About::default(), &json!({ "name": name, "reason": code }))?;
@@ -142,13 +142,14 @@ impl Hall {
 
     /// Программа ввела код: код сгорает, прежний ключ этого компьютера перестаёт действовать. Не подошёл — пусто
     pub fn claim_code(&mut self, now: i64, code: &str, machine: &str, version: &str) -> Result<Option<Paired>> {
+        let room = self.license.room(now);
         self.write(|c| {
             let own = "SELECT id FROM pcs WHERE pair_code_hash = ?1 AND pair_expires > ?2 AND removed_at IS NULL";
             let id = if let Some(id) = one(c, own, (hash(code), now), |r| r.get(0))? {
                 id
             } else {
                 let Some(e) = enrollment(c, now)?.filter(|e| e.code == code) else { return Ok((None, vec![])) };
-                let Some(id) = enroll(c, now, &e, machine)? else { return Ok((None, vec![])) };
+                let Some(id) = enroll(c, now, &e, machine, room)? else { return Ok((None, vec![])) };
                 save(c, "enroll", &json!(Enrollment { added: e.added + 1, ..e }))?;
                 id
             };

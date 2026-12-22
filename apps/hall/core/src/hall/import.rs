@@ -90,6 +90,7 @@ impl Hall {
     /// Загрузить список: новые добавляются, у заведённых (по названию) меняются зона и MAC. `dry_run` — только показать,
     /// что будет. Всё или ничего
     pub fn import_pcs(&mut self, by: By, text: &str, dry_run: bool) -> Result<Import> {
+        let room = self.license.room(by.now);
         self.write(|c| {
             let mut seen = HashSet::new();
             let mut lines = Vec::new();
@@ -138,7 +139,7 @@ impl Hall {
             let mut changed = Vec::new();
             for l in &out.lines {
                 if l.action == ImportAction::Add {
-                    let id = insert(c, by, &l.name, &l.zone, &l.mac)?;
+                    let id = insert(c, by, &l.name, &l.zone, &l.mac, room)?;
                     super::pairing::new_code(c, by.now, id)?;
                     continue;
                 }

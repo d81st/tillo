@@ -25,6 +25,7 @@ mod screen;
 mod sessions;
 mod settings;
 mod shifts;
+mod site;
 mod staff;
 mod view;
 mod wallet;
@@ -37,7 +38,9 @@ use serde_json::Value;
 use crate::check::trim;
 use crate::db::{Db, Tx};
 use crate::errors::Result;
+use crate::license::License;
 use crate::protocol::UpdateOffer;
+use crate::secrets::Sealer;
 
 pub use bar::{Item, NewSale, Product, SaleItem, SaleView};
 pub use bookings::{BookingRules, BookingView, NewBooking};
@@ -57,6 +60,7 @@ pub use screen::SpentNow;
 pub use sessions::{LoggedIn, Offline, OfflineSession, SessionView, Start, Starting, StopPreview, Ticked};
 pub use settings::{AppsControl, Switch};
 pub use shifts::{CashOut, Flow, ShiftView};
+pub use site::{Note, Owed, Queue, Rejected, Rollout, SiteKey, SiteLicense, SiteLink, SitePrices, SiteTopup, SiteView, Verdict};
 pub use staff::{Entered, LoginKind, NewStaff, Rights, Role, SiteStaff, StaffEdit, StaffView};
 pub use view::{GameStat, GameStats, MapPc, Package, PcStatus, Presence, Right};
 pub use wallet::{OnlineTopup, OnlineTopupView, OpView};
@@ -81,13 +85,26 @@ pub struct Hall {
     muted: HashMap<PcId, String>,
     /// Выпуск программы ПК, который раздаём
     release: Option<UpdateOffer>,
+    license: License,
+    /// Чем закрыт ключ сайта в базе
+    sealer: Option<Sealer>,
 }
 
 impl Hall {
     pub fn new(db: Db, tz: i64) -> Result<Self> {
         // Сервер выключили посреди старта: компьютер не подтвердил — сессии не было
         db.conn().execute("UPDATE sessions SET status = 'cancelled', ended_at = started_at WHERE status = 'starting'", [])?;
-        Ok(Self { db, tz, changed: BTreeSet::new(), shown: HashMap::new(), stamped_at: 0, muted: HashMap::new(), release: None })
+        Ok(Self {
+            db,
+            tz,
+            changed: BTreeSet::new(),
+            shown: HashMap::new(),
+            stamped_at: 0,
+            muted: HashMap::new(),
+            release: None,
+            license: License::default(),
+            sealer: None,
+        })
     }
 
     pub fn tz(&self) -> i64 {

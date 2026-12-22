@@ -47,6 +47,8 @@ public sealed class HallE2eTests : IAsyncLifetime
     {
       _home = Directory.CreateTempSubdirectory("tillo-e2e-").FullName;
       psi.Environment["HALL_DB"] = Path.Combine(_home, "hall.db");
+      // Проверка не трогает настоящий сайт
+      psi.Environment["HALL_CLOUD_URL"] = "off";
     }
     psi.Environment["HALL_PORT"] = _port.ToString();
     psi.Environment["HALL_DISCOVERY_PORT"] = _udpPort.ToString();

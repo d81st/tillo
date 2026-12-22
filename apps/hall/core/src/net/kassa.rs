@@ -3,7 +3,7 @@
 use std::future::Future;
 use std::ops::Deref;
 use std::pin::Pin;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::thread::available_parallelism;
 use std::time::Duration;
 
@@ -100,7 +100,7 @@ pub struct Parts {
     /// Сколько ПИН и паролей проверяется сразу: каждая проверка занимает ядро и 16 МБ памяти
     checking: Semaphore,
     waker: Waker,
-    topup: Option<Topup>,
+    topup: OnceLock<Topup>,
 }
 
 #[derive(Clone)]
@@ -114,14 +114,19 @@ impl Deref for Kassa {
 }
 
 impl Kassa {
-    pub fn new(hall: Hall, clock: Clock, options: Options, waker: Option<Waker>, topup: Option<Topup>) -> std::io::Result<Self> {
+    pub fn new(hall: Hall, clock: Clock, options: Options, waker: Option<Waker>) -> std::io::Result<Self> {
         let link = Link::new();
         let screens = link.clone();
         let hall = Owner::start(hall, clock.clone(), move |list| screens.show(list))?;
         let waker = waker.unwrap_or_else(|| Arc::new(|mac| Box::pin(async move { wake::send(&mac).await })));
         // Половина ядер — людям: остальные нужны самой кассе и её экрану
         let cores = available_parallelism().map_or(1, |n| (n.get() / 2).clamp(1, 4));
-        Ok(Self(Arc::new(Parts { hall, link, clock, options, greeting: Semaphore::new(64), checking: Semaphore::new(cores), waker, topup })))
+        Ok(Self(Arc::new(Parts { hall, link, clock, options, greeting: Semaphore::new(64), checking: Semaphore::new(cores), waker, topup: OnceLock::new() })))
+    }
+
+    /// Кто даёт ссылки на онлайн-оплату: связь с сайтом появляется после кассы
+    pub fn topups_by(&self, f: Topup) {
+        drop(self.topup.set(f));
     }
 
     /// Время кассы
@@ -240,7 +245,7 @@ impl Kassa {
         let question = self.hall.ask(move |h, now| h.guest_question(now, &login)).await?;
         let answer = self.check(question, pin).await?;
         let guest = self.hall.ask(move |h, now| h.check_guest(now, &answer).and_then(|g| h.check_topup(amount).map(|()| g.id))).await?;
-        let pay = self.topup.as_ref().ok_or_else(|| Error::hall(Code::OnlineOff, "Онлайн-пополнение недоступно — пополните баланс у администратора"))?;
+        let pay = self.topup.get().ok_or_else(|| Error::hall(Code::OnlineOff, "Онлайн-пополнение недоступно — пополните баланс у администратора"))?;
         pay(guest, amount).await
     }
 

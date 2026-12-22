@@ -188,6 +188,13 @@ fn enter(c: &Tx, now: i64, answer: &Answer<StaffId>) -> Result<Result<Entered>> 
     Ok(Ok(Entered { token, staff: s.view }))
 }
 
+/// Сотрудники сайта больше не входят
+pub(super) fn drop_site_staff(c: &Tx) -> Result<()> {
+    run(c, "DELETE FROM staff_tokens WHERE staff_id IN (SELECT id FROM staff WHERE cloud_user_id IS NOT NULL)", [])?;
+    run(c, "UPDATE staff SET active = 0, password_hash = '' WHERE cloud_user_id IS NOT NULL", [])?;
+    Ok(())
+}
+
 impl Hall {
     /// Сотрудников ещё нет — касса показывает первую настройку
     pub fn no_staff(&self) -> Result<bool> {
@@ -352,11 +359,7 @@ impl Hall {
 
     /// Касса отключена от сайта: его сотрудники больше не входят
     pub fn drop_site_staff(&mut self) -> Result<()> {
-        self.write(|c| {
-            run(c, "DELETE FROM staff_tokens WHERE staff_id IN (SELECT id FROM staff WHERE cloud_user_id IS NOT NULL)", [])?;
-            run(c, "UPDATE staff SET active = 0, password_hash = '' WHERE cloud_user_id IS NOT NULL", [])?;
-            Ok(((), vec![]))
-        })
+        self.write(|c| Ok((drop_site_staff(c)?, vec![])))
     }
 
     pub fn rights(&self) -> Result<Rights> {

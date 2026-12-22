@@ -14,6 +14,7 @@ import { startDiscovery } from './discovery.js';
 import { listenMux } from './transport.js';
 import { fileSealer } from './secrets.js';
 import { applyPendingRestore, Backups } from './backup.js';
+import { trustSystem } from './trust.js';
 import { startWatchProcess } from './watch.js';
 import { attachLog, resolveHome } from './home.js';
 import { seaUi } from './sea.js';
@@ -47,6 +48,7 @@ if (process.argv.includes('--demo')) {
 }
 
 function startKassa(): void {
+  trustSystem();
   const { dbPath, backupDir } = home;
   // Администратор выбрал копию базы — ставим её до открытия базы (текущая перед этим тоже сохраняется)
   // Первый запуск после установки: папки базы ещё нет

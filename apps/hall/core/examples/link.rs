@@ -14,10 +14,13 @@ use tillo_hall_core::db::Db;
 use tillo_hall_core::errors::{Error, Result};
 use tillo_hall_core::hall::{Buy, By, GuestEdit, Hall, NewGuest, Payment, Switch};
 use tillo_hall_core::hall::{GuestId, PcId, SessionId};
+use tillo_hall_core::license::PublicKey;
 use tillo_hall_core::net::api::{App, Gate, House};
+use tillo_hall_core::net::site::{Cloud, SiteOptions};
 use tillo_hall_core::net::ui::Ui;
 use tillo_hall_core::net::{Kassa, NewSession, Options, PayLink, cert, discovery::Discovery, front};
 use tillo_hall_core::protocol::PowerAction;
+use tillo_hall_core::updates::Updates;
 use tokio::io::{AsyncBufReadExt, BufReader, stdin};
 use tokio::net::TcpListener;
 
@@ -182,6 +185,11 @@ fn pay_link(guest: GuestId, amount: i64) -> PayLink {
     PayLink { pay_url: format!("https://pay.example/{guest}"), amount, expires_at: None }
 }
 
+/// Открытый ключ из файла
+fn key(name: &str) -> Option<PublicKey> {
+    std::env::var(name).ok().and_then(|path| PublicKey::from_pem(&std::fs::read_to_string(path).unwrap()))
+}
+
 /// `link <база> <ожидание ответа, мс> <пинг, мс>`
 #[tokio::main]
 async fn main() {
@@ -195,7 +203,7 @@ async fn main() {
         let real = || i64::try_from(SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_millis()).unwrap();
         Arc::new(move || frozen.unwrap_or_else(real) + shift.load(Ordering::SeqCst))
     };
-    let mut hall = Hall::new(Db::open(Path::new(&args[1])).unwrap(), 300).unwrap();
+    let mut hall = Hall::new(Db::open(Path::new(&args[1])).unwrap(), 300).unwrap().with_license(key("LINK_LICENSE_KEY")).unwrap();
     let tls = cert::tls(&mut hall).unwrap();
     let wake_works = Arc::new(AtomicBool::new(true));
     let network = wake_works.clone();
@@ -208,9 +216,35 @@ async fn main() {
             let n = usize::from(network.load(Ordering::SeqCst));
             Box::pin(async move { n })
         })),
-        Some(Arc::new(|guest, amount| Box::pin(async move { Ok(pay_link(guest, amount)) }))),
     )
     .unwrap();
+    // LINK_SITE — подставной сайт: обмен по просьбе, как в проверках Node.js
+    let cloud = std::env::var("LINK_SITE").ok().map(|url| {
+        let every = |name: &str| std::env::var(name).ok().map(|v| Duration::from_millis(v.parse().unwrap()));
+        let options = SiteOptions {
+            url,
+            version: "0.1.0".to_owned(),
+            machine: "KASSA".to_owned(),
+            within: Duration::from_secs(2),
+            every: every("LINK_SITE_EVERY"),
+            heartbeat: every("LINK_SITE_HEARTBEAT").unwrap_or_default(),
+            credit: Duration::ZERO,
+            license: Duration::ZERO,
+            live: std::env::var("LINK_SITE_LIVE").is_ok(),
+        };
+        Cloud::start(kassa.clone(), options).unwrap()
+    });
+    let site = cloud.clone();
+    kassa.topups_by(Arc::new(move |guest, amount| {
+        let site = site.clone();
+        Box::pin(async move {
+            match site {
+                Some(site) => site.pay_link(guest, amount).await,
+                None => Ok(pay_link(guest, amount)),
+            }
+        })
+    }));
+    let updates = key("LINK_RELEASE_KEY").map(|k| Arc::new(Updates::new(Path::new(&args[1]).with_extension("updates"), Some(k)).unwrap()));
     let listener = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let foreign = TcpListener::bind("127.0.0.1:0").await.unwrap();
     let (port, strange) = (listener.local_addr().unwrap().port(), foreign.local_addr().unwrap().port());
@@ -219,9 +253,9 @@ async fn main() {
     println!("{}", json!({ "port": port, "strange": strange, "udp": udp, "fingerprint": tls.fingerprint }));
     let db = std::path::PathBuf::from(&args[1]);
     let backups = Backups::new(&db, db.with_extension("copies"), 300);
-    let house = House { port, fingerprint: tls.fingerprint.clone(), backups: Some((db, backups)), restart: None, gate: Gate::default() };
+    let house = House { port, fingerprint: tls.fingerprint.clone(), backups: Some((db, backups)), restart: None, gate: Gate::default(), updates };
     let ui = std::env::var("HALL_UI").map_or_else(|_| Ui::default(), |dir| Ui::load(Path::new(&dir)).unwrap());
-    let routes = front::routes(App { kassa: kassa.clone(), house: Arc::new(house) }, ui);
+    let routes = front::routes(App { kassa: kassa.clone(), cloud, house: Arc::new(house) }, ui);
     tokio::spawn(front::listen(listener, tls.clone(), routes.clone(), front::is_loopback));
     // Тот же вход, но всякий адрес на нём — чужой
     tokio::spawn(front::listen(foreign, tls, routes, |_| false));
