@@ -1,0 +1,58 @@
+# Долгий прогон кассы на Rust (учебник, глава 57): готовая программа, 40 компьютеров-имитаторов, кассиры, гости, подставной сайт,
+# обрывы и сбои — часами. Запускается только вручную: gh api -X POST repos/d81st/tillo/actions/workflows/hall-long.yml/dispatches -f ref=main
+# Минуты: Linux — сколько идёт, Windows — вдвое. Дольше 6 часов GitHub одну сборку не держит.
+name: Касса на Rust — долгий прогон
+
+on:
+  workflow_dispatch:
+    inputs:
+      linux:
+        description: Минут на Linux (0 — не запускать)
+        default: '330'
+      windows:
+        description: Минут на Windows (0 — не запускать)
+        default: '60'
+
+permissions:
+  contents: read
+
+jobs:
+  long:
+    name: Долгий прогон (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 358
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    env:
+      LONG_MIN: ${{ matrix.os == 'windows-latest' && inputs.windows || inputs.linux }}
+    defaults:
+      run:
+        shell: bash
+        working-directory: apps/hall
+    steps:
+      - uses: actions/checkout@v5
+        if: env.LONG_MIN != '0'
+      - uses: actions/setup-node@v5
+        if: env.LONG_MIN != '0'
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: apps/hall/package-lock.json
+      - name: Сборка кассы — та же, что уходит в установщик
+        if: env.LONG_MIN != '0'
+        run: npm ci && cargo build --release --locked --bin tillo-hall --manifest-path core/Cargo.toml
+      - name: Прогон
+        if: env.LONG_MIN != '0'
+        env:
+          SEED: ${{ github.run_number }}
+        run: |
+          mkdir -p long-out
+          LONG_OUT="$PWD/long-out" npm run -s core:long
+      - uses: actions/upload-artifact@v6
+        if: always() && env.LONG_MIN != '0'
+        continue-on-error: true
+        with:
+          name: long-${{ matrix.os }}
+          path: apps/hall/long-out/
