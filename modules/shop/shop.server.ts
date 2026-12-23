@@ -25,6 +25,7 @@ export const shopFns = {
     .meta({ perms: ['shop.pay'], invalid: 'Выберите способ оплаты' })
     .input(payOrderInputSchema)
     .handler(({ input: { id, ...b }, context }) => payOrder(id, b, context.user)),
+  /** Отменить заказ магазина */
   cancel: shop
     .meta({ perms: ['shop.manage', 'shop.pay'] })
     .input(cancelOrderInputSchema)
@@ -34,6 +35,7 @@ export const shopFns = {
     .meta({ perms: ['shop.manage', 'settings.manage', 'reports.view'] })
     .route({ method: 'GET' })
     .handler(() => shopOnlineSettings()),
+  /** Сохранить настройки магазина */
   saveSettings: shop
     .meta({ perms: ['settings.manage'] })
     .input(shopOnlineSettingsSchema)

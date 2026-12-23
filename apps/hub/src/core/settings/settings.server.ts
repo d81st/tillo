@@ -29,6 +29,7 @@ export const settingsFns = {
     .input(onboardingSchema)
     .handler(({ input, context }) => completeOnboarding(input, context.user)),
   ratePlans: {
+    /** Тарифы по времени и дням */
     list: rates.route({ method: 'GET' }).handler(async () => isoDates(await listRatePlans())),
     /** Новый или правка: есть id — правка */
     save: ratesManage
@@ -42,10 +43,12 @@ export const settingsFns = {
     remove: ratesManage.input(z.object({ id })).handler(({ input, context }) => removeRatePlan(input.id, context.user.id)),
   },
   packages: {
+    /** Пакеты времени */
     list: rates
       .route({ method: 'GET' })
       .input(z.object({ active: z.boolean().default(false) }))
       .handler(async ({ input }) => isoDates(await listPackages(input.active))),
+    /** Создать пакет времени (без id) или изменить */
     save: ratesManage
       .input(packageSchema.and(z.object({ id: id.optional() })))
       .handler(async ({ input: { id: packageId, ...d }, context }) => {

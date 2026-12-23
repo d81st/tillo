@@ -14,10 +14,12 @@ const bar = fn.meta({ module: 'bar', live: ['suppliers'] });
 
 /** Поставщики и долг поставщику (rpc.suppliers.*) */
 export const suppliersFns = {
+  /** Поставщики и долг перед ними */
   list: bar
     .meta({ perms: ['bar.sell', 'bar.manage', 'reports.view', 'expenses.manage'] })
     .route({ method: 'GET' })
     .handler(async ({ context }) => isoDates(await listSuppliers(seesMoney(context.user)))),
+  /** Поставщик: приходы и оплаты */
   card: bar
     .meta({ perms: ['bar.manage', 'reports.view', 'expenses.manage'] })
     .route({ method: 'GET' })

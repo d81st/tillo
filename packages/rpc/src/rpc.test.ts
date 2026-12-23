@@ -2,7 +2,7 @@ import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import Fastify, { type FastifyReply, type FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { inputIssue, isRead, listProcedures, metaOf, mountRpc, serverFns, toRpcError } from './server.js';
+import { fromRpcError, inputIssue, isRead, listProcedures, metaOf, mountRpc, serverFns, toRpcError } from './server.js';
 import { createRpcClient, type Failure } from './client.js';
 
 // Маленькое приложение: прослойка читает описание функции, проверяет «вход» по заголовку и переводит ошибки
@@ -117,6 +117,13 @@ test('адрес без функции — 404 в виде { error }', async () 
   const res = await fetch(`${url}/rpc/nope`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
   assert.equal(res.status, 404);
   assert.equal(((await res.json()) as { error: string }).error, 'Not found');
+});
+
+test('вызов функции на сервере: те же прослойки и та же ошибка, что снаружи', async () => {
+  const ping = listProcedures<Meta>(router).find((p) => p.path.join('.') === 'ping')!;
+  assert.equal(await ping.call({}, { request: { headers: {} }, reply: {} }), 'pong');
+  const add = listProcedures<Meta>(router).find((p) => p.path.join('.') === 'notes.add')!;
+  await assert.rejects(add.call({}, { request: { headers: {} }, reply: {} }), (e) => fromRpcError(e)?.status === 401);
 });
 
 test('список функций с описанием', () => {

@@ -44,6 +44,7 @@ export const productsFns = {
     await updateProduct(productId, d, context.user.id);
     return { id: productId };
   }),
+  /** Убрать товар: был в продажах — скрывается, история остаётся */
   remove: manage.input(id).handler(({ input }) => removeProduct(input.id)),
   /**
    * Варианты и добавки блюда (кафе): список целиком заменяет прежний.
@@ -55,6 +56,7 @@ export const productsFns = {
     .meta({ perms: ['bar.manage', 'reports.view'] })
     .input(id)
     .handler(({ input }) => getRecipe(pool, input.id)),
+  /** Сохранить рецепт блюда */
   saveRecipe: manage.input(recipeSchema.extend({ id: num })).handler(({ input: { id: productId, ...d }, context }) => saveRecipe(productId, d, context.user.id)),
   /**
    * Движение товара. Отдельный склад выключен — всё на баре. Включён: приход — на склад, «В бар» переносит со склада
@@ -65,6 +67,7 @@ export const productsFns = {
     if (d.kind === 'writeoff' && d.comment.length < 2) throw new HttpError(400, 'Укажите причину списания', 'VALIDATION', 'comment');
     return moveStock(productId, d, context.user.id);
   }),
+  /** Движения товара: приход, продажи, списания */
   moves: read
     .meta({ perms: ['bar.sell', 'bar.manage'] })
     .input(id)
@@ -74,6 +77,7 @@ export const productsFns = {
    * складе — на складе), закупочная цена обновляется. Оплатили поставщику сразу — расход «Закупка».
    */
   receipts: {
+    /** Приход от поставщика */
     create: hands
       .meta({ live: ['products', 'suppliers', 'expenses'], invalid: 'Проверьте позиции прихода' })
       .input(createReceiptSchema)
@@ -95,9 +99,13 @@ export const productsFns = {
   batches: sees.input(z.object({ days: z.number().int().min(1).max(365).default(30) })).handler(async ({ input }) => isoDates(await listExpiring(input.days))),
   /** Заказы поставщику: заказать заранее, принять как приход */
   supplierOrders: {
+    /** Заказы поставщикам */
     list: sees.handler(async () => isoDates(await listSupplierOrders())),
+    /** Новый заказ поставщику */
     create: manage.input(supplierOrderSchema).handler(({ input, context }) => createSupplierOrder(input, context.user)),
+    /** Отменить заказ поставщику */
     cancel: manage.input(id).handler(({ input }) => cancelSupplierOrder(input.id)),
+    /** Принять заказ: товар приходит на склад */
     receive: hands
       .meta({ live: ['products', 'suppliers', 'expenses'] })
       .input(receiveOrderSchema.extend({ id: num }))
@@ -113,13 +121,19 @@ export const productsFns = {
    * Владелец товар не двигает: смотрит ревизии и их итог, но не начинает и не проводит.
    */
   counts: {
+    /** Ревизии склада */
     list: counts.handler(async () => isoDates(await listCounts())),
+    /** Начать ревизию */
     start: hands.input(startCountSchema).handler(({ input, context }) => startCount(input, context.user.id)),
+    /** Ревизия: что посчитано и расхождения */
     get: counts.input(id).handler(async ({ input }) => isoDates(await getCount(input.id))),
+    /** Записать, сколько товара насчитали */
     setItem: hands
       .input(countItemSchema.extend({ id: num, productId: num }))
       .handler(({ input: { id: countId, productId, ...d }, context }) => setCountItem(countId, productId, d, context.user.id)),
+    /** Закончить ревизию: посчитанные товары получат новый остаток, непосчитанные не меняются */
     finish: handsManage.input(id).handler(({ input, context }) => finishCount(input.id, context.user.id)),
+    /** Отменить ревизию без изменений */
     cancel: handsManage.input(id).handler(({ input, context }) => cancelCount(input.id, context.user.id)),
   },
 };

@@ -8,6 +8,9 @@ import type { AuthUser } from './middleware/auth.js';
 import { nativeApi, type NativeMounts } from './http/native.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { SERVER_FNS } from './server-fns.js';
+import openapi from './core/api/openapi.json' with { type: 'json' };
+import { API_FNS } from './api-fns.js';
+import { publicApiRoutes } from './http/public-api.js';
 import { brandRoutes } from './core/brand/index.js';
 import { devicesRoutes } from './core/devices/index.js';
 import { publicPayRoutes } from './core/payments/index.js';
@@ -26,6 +29,7 @@ export const NATIVE_ROUTES: NativeMounts = [
   ['/api/live', liveRoutes],
   ['/api/devices', devicesRoutes],
   ['/api/brand', brandRoutes],
+  ['/api/v1', publicApiRoutes(API_FNS, openapi)],
   ['/api/public/pay', publicPayRoutes],
   ['/api/telegram', telegramRoutes],
   ['/api/club-app', clubAppRoutes],

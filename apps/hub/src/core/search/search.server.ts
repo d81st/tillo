@@ -5,6 +5,7 @@ import { search } from './search.service.js';
 
 /** Быстрый поиск из шапки (rpc.search.find). Только чтение, только свой клуб (RLS) */
 export const searchFns = {
+  /** Поиск по всему бизнесу */
   find: fn
     .route({ method: 'GET' })
     // Длинный ввод сервис обрезает сам (как прежний адрес); предел — только от мусора

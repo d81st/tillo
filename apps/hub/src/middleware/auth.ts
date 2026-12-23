@@ -161,7 +161,7 @@ export async function authenticate(authorization: string | undefined, method: st
   const id = Number(payload.sub);
   const user = await loadAuthUser(id);
   if (!user) throw new HttpError(401, 'Аккаунт не найден или заблокирован', 'AUTH_REQUIRED');
-  if (user.businessBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
+  assertBusinessOpen(user);
   // Старый токен без sv — поколение 0, так сессии до этой миграции доживают свой срок
   const sv = payload.sv === undefined || payload.sv === null ? 0 : Number(payload.sv);
   if (!Number.isInteger(sv) || sv !== user.sessionEpoch) throw new HttpError(401, 'Сессия истекла, войдите заново', 'SESSION_REVOKED');
@@ -172,6 +172,21 @@ export async function authenticate(authorization: string | undefined, method: st
   if (user.role === 'superadmin' && !path.startsWith('/api/auth/') && !path.startsWith('/api/platform/')) {
     throw new HttpError(403, 'Администратор системы не имеет доступа к данным клубов', 'PLATFORM_ONLY');
   }
+  assertSubscribed(user, method, path);
+  // «Последняя активность» — не чаще раза в минуту
+  const seen = (user as AuthUser & { lastSeenAt: Date | null }).lastSeenAt;
+  if (!seen || Date.now() - new Date(seen).getTime() > 60_000) {
+    asSystem(() => query('UPDATE users SET last_seen_at = now() WHERE id = $1', [id])).catch(() => {});
+  }
+  return user;
+}
+
+export function assertBusinessOpen(user: AuthUser): void {
+  if (user.businessBlocked) throw new HttpError(403, 'Клуб заблокирован. Обратитесь к администратору системы.', 'BUSINESS_BLOCKED');
+}
+
+/** Подписка закончилась — менять данные нельзя */
+export function assertSubscribed(user: AuthUser, method: string, path: string): void {
   if (user.subscription.readOnly && !READ_METHODS.includes(method) && !EXPIRED_WRITE_ALLOWED.some((p) => path.startsWith(p))) {
     throw new HttpError(
       402,
@@ -181,12 +196,6 @@ export async function authenticate(authorization: string | undefined, method: st
       'SUBSCRIPTION_EXPIRED',
     );
   }
-  // «Последняя активность» — не чаще раза в минуту
-  const seen = (user as AuthUser & { lastSeenAt: Date | null }).lastSeenAt;
-  if (!seen || Date.now() - new Date(seen).getTime() > 60_000) {
-    asSystem(() => query('UPDATE users SET last_seen_at = now() WHERE id = $1', [id])).catch(() => {});
-  }
-  return user;
 }
 
 /** Только для администратора системы (guard родных маршрутов: платформа и её тарифы) */

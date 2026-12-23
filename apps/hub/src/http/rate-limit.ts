@@ -60,6 +60,8 @@ export interface RateLimitOptions {
   windowMs: number;
   limit: number;
   message: Record<string, unknown>;
+  /** Чей счётчик; обычно — адрес, с которого пришли */
+  key?: (req: FastifyRequest) => string;
   /** Удачный ответ (< 400) не считается: кассиры клуба часто входят с одного адреса */
   skipSuccessfulRequests?: boolean;
   /** Неудачный ответ (≥ 400 или обрыв) не считается */
@@ -82,7 +84,7 @@ export function rateLimit(o: RateLimitOptions): RateLimiter {
   const store = new MemoryStore(o.windowMs);
   return async (req, reply) => {
     // IP — как req.ip у Express с trust proxy 1: Fastify создан с тем же trustProxy (server.ts)
-    const key = req.ip;
+    const key = o.key ? o.key(req) : req.ip;
     const { totalHits, resetTime } = store.increment(key);
     const res = reply.raw;
     res.setHeader('RateLimit-Policy', `${o.limit};w=${Math.ceil(o.windowMs / 1000)}`);

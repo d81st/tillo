@@ -42,6 +42,7 @@ export const sessionsFns = {
   preview: sessions.route({ method: 'GET' }).input(sessionIdSchema).handler(({ input }) => previewClose(input.id)),
   /** Пауза: время на паузе не оплачивается */
   pause: run.input(sessionIdSchema).handler(({ input }) => pauseSession(input.id)),
+  /** Продолжить после паузы */
   resume: run.input(sessionIdSchema).handler(({ input }) => resumeSession(input.id)),
   /** Продление лимита (+30 мин): докупается блок по тарифу сессии */
   extend: start.input(extendSchema).handler(({ input, context }) => extendSession(input.id, input.minutes, context.user.id)),

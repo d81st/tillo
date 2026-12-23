@@ -68,12 +68,15 @@ export const debtsFns = {
     .handler(({ input, context }) => voidPayment(input.id, input.reason.slice(0, 200), context.user.id)),
   // Утверждение погашений владельцем («четыре глаза»): кассир принял оплату долга — владелец сверяет кассу и карту
   // и утверждает. Утверждённое окончательно.
+  /** Погашения, которые ждут решения владельца */
   approvals: debts
     .meta({ perms: ['debts.approve', 'reports.view'] })
     .route({ method: 'GET' })
     .input(z.object({ status: z.enum(['open', 'approved']).default('open') }))
     .handler(async ({ input }) => isoDates(await listApprovals(input.status))),
+  /** Утвердить погашение */
   approve: approve.input(approvePaymentsSchema).handler(({ input, context }) => approvePayments(input.paymentIds, context.user.id)),
+  /** Оспорить погашение */
   dispute: approve
     .input(disputePaymentSchema.extend({ id }))
     .handler(({ input, context }) => disputePayment(input.id, input.note, context.user.id)),

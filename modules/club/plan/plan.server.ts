@@ -10,7 +10,9 @@ import { getPlan, savePlan } from './plan.service.js';
 const plan = fn.meta({ module: 'stations', live: ['plan'] });
 
 export const planFns = {
+  /** План зала: этажи и где стоит каждая точка */
   get: plan.route({ method: 'GET' }).handler(() => getPlan()),
+  /** Сохранить план зала целиком */
   save: plan
     .meta({ perms: ['stations.manage'], invalid: 'Неверный план' })
     .input(planSchema)

@@ -9,12 +9,12 @@
  * - `listProcedures` — все функции дерева с описанием (проверки безопасности, документация);
  * - `toRpcError` — ошибка в виде, привычном экрану (`{ error, ... }` и код ответа).
  */
-import { isProcedure, os, ORPCError, ValidationError, type AnyProcedure, type AnyRouter, type Context } from '@orpc/server';
+import { call, isProcedure, os, ORPCError, ValidationError, type AnyProcedure, type AnyRouter, type Context } from '@orpc/server';
 import { RPCHandler } from '@orpc/server/fastify';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { Failure } from './errors.js';
 
-export { toRpcError, type Failure } from './errors.js';
+export { fromRpcError, toRpcError, type Failure } from './errors.js';
 export { ORPCError } from '@orpc/server';
 /** Тип дерева функций — приложению не нужно знать про @orpc/server */
 export type { AnyRouter } from '@orpc/server';
@@ -63,13 +63,17 @@ export interface ProcedureInfo<Meta> {
   path: string[];
   meta: Meta;
   read: boolean;
+  /** Схема входа, если объявлена */
+  inputSchema: unknown;
+  /** Выполнить функцию на сервере — со всеми прослойками, как вызов снаружи; ошибка — ORPCError (fromRpcError) */
+  call: (input: unknown, context: Context) => Promise<unknown>;
   /** Поля входа, если вход — объект zod (проверки безопасности подставляют номера в поля вида id / customerId) */
   inputKeys: string[];
 }
 
 /** Все функции дерева (лениво подгружаемые ветки не поддерживаются: дерево собирается целиком при старте) */
 export function listProcedures<Meta = Record<string, unknown>>(router: AnyRouter, path: string[] = []): ProcedureInfo<Meta>[] {
-  if (isProcedure(router)) return [{ path, meta: metaOf<Meta>(router), read: isRead(router), inputKeys: inputKeysOf(router) }];
+  if (isProcedure(router)) return [{ path, meta: metaOf<Meta>(router), read: isRead(router), inputKeys: inputKeysOf(router), inputSchema: router['~orpc'].inputSchema, call: (input, context) => call(router, input, { context }) }];
   const out: ProcedureInfo<Meta>[] = [];
   for (const [key, child] of Object.entries(router as Record<string, AnyRouter>)) out.push(...listProcedures<Meta>(child, [...path, key]));
   return out;

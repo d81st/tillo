@@ -10,6 +10,7 @@ const customers = fn.meta({ live: ['customers'] });
 
 /** Клиенты бизнеса (rpc.customers.*) */
 export const customersFns = {
+  /** Клиенты: поиск по имени и телефону */
   list: customers
     .route({ method: 'GET' })
     // Длинный ввод сервис обрезает сам (как прежний адрес); предел — только от мусора
@@ -19,15 +20,18 @@ export const customersFns = {
       // Официант, мастер, повар выбирают клиента по имени — долг и лимит им не показываем
       return seesCustomerMoney(context.user) ? list : list.map((c) => ({ ...c, debt: 0, personalLimit: null }));
     }),
+  /** Карточка клиента: долг, баллы и история */
   card: customers
     .meta({ perms: [...CUSTOMER_MONEY_PERMS] })
     .route({ method: 'GET' })
     .input(z.object({ id }))
     .handler(async ({ input }) => isoDates(await getCustomerCard(input.id))),
+  /** Новый клиент; телефон не повторяется */
   create: customers
     .meta({ perms: ['session.start', 'debts.manage', 'settings.manage'] })
     .input(customerSchema)
     .handler(({ input, context }) => createCustomer(input, context.user)),
+  /** Изменить клиента */
   update: customers
     .meta({ perms: ['debts.manage', 'settings.manage', 'session.start'] })
     .input(customerUpdateSchema.extend({ id }))

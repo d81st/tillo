@@ -27,6 +27,8 @@ declare module 'fastify' {
   interface FastifyRequest {
     /** Вошедший сотрудник (после проверки входа) */
     user?: AuthUser;
+    /** Вызов по ключу API (http/public-api.ts): от чьего имени. Ставит только он — после проверки ключа */
+    apiUser?: AuthUser;
   }
 }
 

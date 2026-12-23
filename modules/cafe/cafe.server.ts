@@ -64,6 +64,7 @@ export const cafeFns = {
   orders: {
     /** Зал: столы с открытыми заказами, заказы с собой, ближайшие брони */
     board: see.route({ method: 'GET' }).handler(() => hallBoard()),
+    /** Заказ стола */
     get: see.route({ method: 'GET' }).input(orderIdSchema).handler(({ input }) => one(pool, input.id)),
     /** Новый заказ: на стол (за столом не должно быть открытого) или с собой */
     open: manage.input(openOrderSchema).handler(({ input, context }) => openOrder(input, context.user.id)),
@@ -71,6 +72,7 @@ export const cafeFns = {
     addItem: manage.input(addItemInputSchema).handler(({ input: { id, ...d }, context }) => addItem(id, d, context.user.id)),
     /** Количество или комментарий — пока позиция не ушла на кухню */
     updateItem: manage.input(updateItemInputSchema).handler(({ input: { itemId, ...d } }) => updateItem(itemId, d)),
+    /** Отменить блюдо в заказе, с причиной */
     cancelItem: manageOrPay.input(cancelItemInputSchema).handler(({ input: { itemId, ...d }, context }) => cancelItem(itemId, d, context.user)),
     /** «На кухню»: все новые позиции заказа уходят повару */
     send: manage.input(orderIdSchema).handler(({ input }) => sendToKitchen(input.id)),
@@ -109,7 +111,9 @@ export const cafeFns = {
       .handler(({ input: { id, ...d }, context }) => (id ? updateReservation(id, d, context.user.id) : createReservation(d, context.user.id))),
     /** Гость пришёл — бронь становится открытым заказом за столом */
     arrive: book.input(reservationIdSchema).handler(({ input, context }) => arriveReservation(input.id, context.user.id)),
+    /** Отменить бронь стола */
     cancel: book.input(cancelReservationSchema).handler(({ input, context }) => closeReservation(input.id, 'cancelled', input.reason, context.user.id)),
+    /** Гость не пришёл */
     noShow: book.input(reservationIdSchema).handler(({ input, context }) => closeReservation(input.id, 'no_show', '', context.user.id)),
   },
   waiters: {
@@ -126,10 +130,12 @@ export const cafeFns = {
       .handler(({ input, context }) => payoutTips(input.userId, input.amount, context.user)),
   },
   settings: {
+    /** Настройки кафе: обслуживание, чаевые */
     get: cafe
       .meta({ perms: [...SEE, 'tables.manage'] })
       .route({ method: 'GET' })
       .handler(() => getCafeSettings()),
+    /** Сохранить настройки кафе */
     save: cafe
       .meta({ perms: ['settings.manage', 'tables.manage'] })
       .input(updateCafeSettingsSchema)

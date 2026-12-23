@@ -23,6 +23,7 @@ export const coreScreen: ScreenModule = {
     { path: '/audit', load: solidPage(() => import('@modules/audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },
     { path: '/settings', load: solidPage(() => import('./settings/settings.page.solid')), title: 'Настройки' },
     { path: '/businesses', load: solidPage(() => import('./platform/platform.businesses.page.solid')), title: 'Все мои бизнесы' },
+    { path: '/developers', load: solidPage(() => import('./api/api.docs.page.solid')), bare: true, public: true },
     { path: '/pay/test/:token', load: solidPage(() => import('./payments/payments.test.page.solid')), bare: true, public: true },
   ],
   nav: [

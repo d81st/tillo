@@ -34,6 +34,7 @@ const write = salon.meta({ perms: ['visits.manage', 'visits.own', 'visits.pay'] 
 
 export const salonFns = {
   services: {
+    /** Услуги салона: цена, время, мастера */
     list: salon.route({ method: 'GET' }).handler(({ context }) => listServices(can(context.user, 'services.manage'))),
     /** Новая услуга (без id) или изменение */
     save: manage
@@ -61,6 +62,7 @@ export const salonFns = {
           excludeVisitId: input.excludeVisitId,
         }),
       ),
+    /** Графики мастеров */
     schedules: salon.route({ method: 'GET' }).handler(() => listSchedules()),
     /** График мастера на неделю: у выходного часы пустые; custom: false — работать в часы салона */
     saveSchedule: manage.input(saveScheduleInputSchema).handler(({ input: { userId, ...b }, context }) => saveSchedule(userId, b, context.user.id)),
@@ -71,6 +73,7 @@ export const salonFns = {
       if (input.day < todayInBusinessTz()) throw new HttpError(400, 'Эта дата уже прошла', 'VALIDATION', 'day');
       return addDayOff(input, context.user.id);
     }),
+    /** Убрать выходной мастера */
     removeDayOff: manage.input(dayOffIdSchema).handler(({ input, context }) => removeDayOff(input.id, context.user.id)),
   },
   visits: {
@@ -82,6 +85,7 @@ export const salonFns = {
         if (!canSeeAll(context.user)) assertPerm(context.user, 'visits.own', 'Недостаточно прав для этого действия');
         return listVisits(context.user, input.date ?? todayInBusinessTz());
       }),
+    /** Запись клиента */
     get: salon
       .route({ method: 'GET' })
       .input(visitIdSchema)
@@ -106,15 +110,19 @@ export const salonFns = {
     cancel: work.input(cancelInputSchema).handler(({ input: { id, ...b }, context }) => cancelVisit(id, b, context.user)),
   },
   passes: {
+    /** Виды абонементов салона */
     plans: salon.route({ method: 'GET' }).handler(({ context }) => listPassPlans(can(context.user, 'services.manage'))),
     /** Тариф абонемента: новый (без id) или изменение */
     savePlan: manage.input(savePassPlanSchema).handler(({ input: { id, ...plan } }) => savePassPlan(id ?? null, plan)),
+    /** Абонементы клиента */
     ofCustomer: salon
       .meta({ perms: ['visits.pay', 'visits.manage', 'reports.view'] })
       .route({ method: 'GET' })
       .input(customerIdSchema)
       .handler(({ input }) => customerPasses(input.customerId)),
+    /** Продать абонемент */
     sell: salon.meta({ perms: ['visits.pay'] }).input(sellPassSchema).handler(({ input, context }) => sellPass(input, context.user)),
+    /** Отменить абонемент с возвратом */
     cancel: salon.meta({ perms: ['visits.manage'] }).input(cancelPassInputSchema).handler(({ input: { id, ...d }, context }) => cancelPass(id, d, context.user)),
   },
   gifts: {
@@ -128,7 +136,9 @@ export const salonFns = {
         if (!card) throw new HttpError(404, 'Сертификат не найден или уже использован');
         return card;
       }),
+    /** Продать подарочный сертификат */
     sell: salon.meta({ perms: ['visits.pay'] }).input(sellGiftSchema).handler(({ input, context }) => sellGift(input, context.user)),
+    /** Отменить сертификат с возвратом */
     cancel: salon.meta({ perms: ['visits.manage'] }).input(cancelGiftInputSchema).handler(({ input: { id, ...d }, context }) => cancelGift(id, d, context.user)),
   },
   history: {
@@ -137,6 +147,7 @@ export const salonFns = {
       .route({ method: 'GET' })
       .input(customerHistorySchema)
       .handler(({ input, context }) => clientHistory(input.id, context.user)),
+    /** Записать формулу окрашивания */
     addColor: write.input(colorNoteInputSchema).handler(({ input: { id, ...d }, context }) => addColorNote(id, d, context.user)),
     /** Фото клиента — файл во входе (multipart); сжимает экран, сервер проверяет размер и тип */
     addPhoto: write.input(addPhotoSchema).handler(async ({ input, context }) =>
@@ -151,6 +162,7 @@ export const salonFns = {
         context.reply.header('Cache-Control', 'private, max-age=3600');
         return new File([new Uint8Array(bytes)], `photo-${input.id}.jpg`, { type: 'image/jpeg' });
       }),
+    /** Скрыть фото работы */
     hidePhoto: write.input(photoIdSchema).handler(({ input, context }) => hidePhoto(input.id, context.user)),
   },
   /** Сколько мастер заработал за период: процент от оплаченных услуг. Мастер видит только себя */
@@ -163,7 +175,9 @@ export const salonFns = {
       return masterEarnings(context.user, all, input.from ?? null, input.to ?? null);
     }),
   settings: {
+    /** Настройки салона */
     get: salon.route({ method: 'GET' }).handler(() => getSalonSettings()),
+    /** Сохранить настройки салона */
     save: salon
       .meta({ perms: ['settings.manage', 'services.manage'] })
       .input(updateSalonSettingsSchema)

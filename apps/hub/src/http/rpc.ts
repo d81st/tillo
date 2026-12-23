@@ -2,7 +2,7 @@ import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { inputIssue, isRead, listProcedures, metaOf, mountRpc, serverFns, toRpcError } from '@tillo/rpc/server';
 import { withBusinessContext } from '../db/pool.js';
-import { authenticate, can, type AuthUser } from '../middleware/auth.js';
+import { assertSubscribed, authenticate, can, type AuthUser } from '../middleware/auth.js';
 import { errorResponse, HttpError } from '../middleware/errors.js';
 import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempotency.js';
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
@@ -54,6 +54,8 @@ export type FnMeta = {
    * вернул бы старый токен без cookie — устройство осталось бы без сессии.
    */
   setsCookie?: boolean;
+  /** В ответе секрет, который показывают один раз (ключ API): без ключа повтора — запомненный ответ лежал бы в базе открытым */
+  secretOutput?: boolean;
   /**
    * Файл во входе больше обычного предела запроса (1 МБ): свой предел запроса целиком, в байтах — вложения дела,
    * шаблон документа. Размер самого файла по-прежнему проверяет схема входа (`z.file().max(...)`).
@@ -93,7 +95,9 @@ const logicalPath = (path: readonly string[]) => `/api/${path.join('/')}`;
 
 async function checkUser(request: FastifyRequest, reply: FastifyReply, meta: FnMeta, path: readonly string[], read: boolean): Promise<AuthUser> {
   // Читающая функция — как GET у адреса: при закончившейся подписке данные видны
-  const user = await authenticate(request.headers.authorization, read ? 'GET' : 'POST', logicalPath(path));
+  const method = read ? 'GET' : 'POST';
+  const user = request.apiUser ?? (await authenticate(request.headers.authorization, method, logicalPath(path)));
+  if (request.apiUser) assertSubscribed(user, method, logicalPath(path));
   request.user = user;
   // Для строки журнала (server.ts)
   (request.raw as { user?: AuthUser }).user = user;
@@ -122,7 +126,7 @@ async function run<R extends { output: unknown }>(
   const { request, reply } = context;
   // Ответ читающей функции service worker экрана запоминает для офлайн-режима (apps/desk/public/sw.js)
   if (read) reply.header('X-Tillo-Read', '1');
-  const claim = read || meta.fileOutput || meta.setsCookie ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
+  const claim = read || meta.fileOutput || meta.setsCookie || meta.secretOutput ? null : await claimRequest(request.raw, user, 'POST', request.url, input ?? null);
   if (claim?.replay) {
     reply.header('Idempotent-Replayed', 'true');
     return { output: claim.replay.body, context: {} } as unknown as R;

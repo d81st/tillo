@@ -63,6 +63,8 @@ const ACTIONS: Record<string, string> = {
   'platform.business_rename': 'Бизнес переименован администратором системы',
   'platform.extra_on': 'Услуга подключена администратором системы',
   'platform.extra_off': 'Услуга отключена администратором системы',
+  'api.key_create': 'Создан ключ API',
+  'api.key_revoke': 'Ключ API отозван',
   'brand.update': 'Фирменный стиль изменён',
   'brand.picture': 'Картинка фирменного стиля',
   'platform.business_block': 'Бизнес заблокирован',

@@ -123,6 +123,7 @@ export default function securityTests() {
       'POST /api/rpc/cafe/menu/guest',
       'POST /api/rpc/brand/page',
       'GET /api/brand/:slug/:kind',
+      'GET /api/v1/openapi.json',
       'GET /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)',
       'POST /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)/pay',
       'POST /api/public/pay/test/:token(^[A-Za-z0-9_-]{20,40}$)/decline',

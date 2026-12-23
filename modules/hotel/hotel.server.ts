@@ -38,12 +38,15 @@ export const hotelFns = {
   /** Шахматка: номера, брони и проживающие, счёт каждого — сейчас и при выезде сегодня */
   board: view.route({ method: 'GET' }).handler(() => hotelBoard()),
   seasons: {
+    /** Сезоны и их цены */
     list: view.route({ method: 'GET' }).handler(() => listSeasons()),
+    /** Создать сезон (без id) или изменить */
     save: setup.input(seasonSchema).handler(({ input }) => saveSeason(input)),
     /** Снять сезон: новые брони по нему не считаются, созданные — не меняются */
     hide: setup.input(seasonIdSchema).handler(({ input }) => hideSeason(input.id)),
   },
   rooms: {
+    /** Новый номер */
     create: setup.input(createRoomSchema).handler(({ input, context }) => createRoom(input, context.user.id)),
     /** Номер убран — снова свободен */
     clean: manage.input(roomIdSchema).handler(({ input }) => markRoomClean(input.id)),
@@ -56,16 +59,20 @@ export const hotelFns = {
     }),
     /** Группа: несколько номеров на одни даты одним действием */
     createGroup: manage.input(createGroupSchema).handler(({ input, context }) => createGroup(input, context.user.id)),
+    /** Заселить группу */
     checkInGroup: manage.input(checkInGroupSchema).handler(({ input }) => checkInGroup(input.stayIds)),
+    /** Заселить гостя по брони */
     checkIn: manage.input(stayIdSchema).handler(({ input }) => checkInOne(input.id)),
     /** Выезд с оплатой: ночи по сегодняшнюю дату, мини-бар, предоплата — к оплате или к возврату */
     checkout: payDesk
       .meta({ invalid: 'Выберите способ оплаты' })
       .input(checkoutInputSchema)
       .handler(({ input: { id, ...b }, context }) => checkout(id, b, context.user)),
+    /** Принять предоплату за проживание */
     prepay: payDesk.input(prepayInputSchema).handler(({ input: { id, ...b }, context }) => prepay(id, b, context.user)),
     /** Отмена: предоплату возвращают (наличными или на карту) или оставляют — решает сотрудник, «потерять» нельзя */
     cancel: manage.input(cancelStayInputSchema).handler(({ input: { id, ...b }, context }) => cancelStay(id, b, context.user)),
+    /** Услуги, записанные на номер */
     charges: view.route({ method: 'GET' }).input(stayIdSchema).handler(({ input }) => listCharges(input.id)),
     /** Мини-бар: товар из каталога на счёт номера (нужен «Каталог и склад») */
     addCharge: desk.input(addChargeInputSchema).handler(({ input: { id, ...d }, context }) => {

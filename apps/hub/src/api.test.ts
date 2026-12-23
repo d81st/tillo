@@ -27,6 +27,7 @@ import hotelTests from './api-tests/hotel.js';
 import paymentsTests from './api-tests/payments.js';
 import pchallTests from './api-tests/pchall.js';
 import schoolTests from './api-tests/school.js';
+import apiKeyTests from './api-tests/api-keys.js';
 import brandTests from './api-tests/brand.js';
 import securityTests from './api-tests/security.js';
 
@@ -51,6 +52,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   pchallTests();
   schoolTests();
   brandTests();
+  apiKeyTests();
   securityTests();
   runTests();
 });

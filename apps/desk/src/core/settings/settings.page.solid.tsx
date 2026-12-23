@@ -37,6 +37,7 @@ const CORE_TABS: TabDef[] = [
   { value: 'devices', label: 'Устройства', order: 80, visible: (c) => c.canAny('settings.manage'), view: lazy(() => import('./components/DevicesTab.solid')) },
   { value: 'payments', label: 'Оплата и чеки', order: 81, visible: (c) => c.canAny('settings.manage'), view: lazy(() => import('../payments/components/PayIntegrationsTab.solid')) },
   { value: 'brand', label: 'Фирменный стиль', order: 85, visible: (c) => c.canAny('settings.manage'), view: lazy(() => import('../brand/components/BrandTab.solid')) },
+  { value: 'api', label: 'API', order: 86, visible: (c) => c.user?.role === 'owner' || c.user?.role === 'admin', view: lazy(() => import('../api/components/ApiTab.solid')) },
   {
     value: 'subscription',
     label: 'Подписка',

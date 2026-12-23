@@ -5,6 +5,7 @@
  */
 import { accountFns } from './core/account/index.js';
 import { authFns } from './core/auth/index.js';
+import { apiKeysFns } from './core/api/index.js';
 import { billingFns } from './core/billing/index.js';
 import { brandFns } from './core/brand/index.js';
 import { platformFns } from './core/platform/index.js';
@@ -50,6 +51,7 @@ import { shopFns } from '@modules/shop/shop.server.js';
 export const SERVER_FNS = {
   /** Ядро: вход, регистрация, аккаунт, подписка, панель администратора системы и другие части ядра */
   account: accountFns,
+  api: apiKeysFns,
   auth: authFns,
   billing: billingFns,
   brand: brandFns,

@@ -37,19 +37,24 @@ export const paymentsFns = {
   },
   /** Онлайн-оплата по QR: выставить и смотреть — тем, кто принимает деньги (официант, мастер, повар без права оплаты — нет) */
   online: {
+    /** Какие онлайн-оплаты подключены */
     config: read.handler(() => onlineConfig()),
+    /** Онлайн-оплаты */
     list: read
       .meta({ perms: [...MONEY_PERMS] })
       .input(onlineListSchema)
       .handler(async ({ input }) => isoDates(await listOnlinePayments(input.state))),
+    /** Счёт на онлайн-оплату: вернётся ссылка для клиента */
     create: fn
       .meta({ perms: [...MONEY_PERMS], live: ['online-payments'] })
       .input(createOnlineSchema)
       .handler(async ({ input, context }) => isoDates(await createOnlinePayment(input, context.user, origin(context.request)))),
+    /** Онлайн-оплата: оплачена или ещё ждёт */
     get: read
       .meta({ perms: [...MONEY_PERMS] })
       .input(id)
       .handler(async ({ input }) => isoDates(await getOnlinePayment(input.id))),
+    /** Отменить неоплаченный счёт */
     cancel: fn
       .meta({ perms: [...MONEY_PERMS], live: ['online-payments'] })
       .input(id)

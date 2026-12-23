@@ -20,6 +20,7 @@ const manage = pchall.meta({ perms: ['settings.manage'] });
 export const pchallFns = {
   /** Кассы, компьютеры, итоги дня, балансы гостей, последние смены */
   overview: see.route({ method: 'GET' }).handler(() => pcHallOverview()),
+  /** Сеансы ПК-зала, присланные кассой */
   sessions: reports
     .route({ method: 'GET' })
     .input(sessionsListSchema)
@@ -29,10 +30,13 @@ export const pchallFns = {
     .route({ method: 'GET' })
     .input(sessionsListSchema)
     .handler(({ input }) => listPcTopups(input.from, input.to)),
+  /** Гости ПК-зала и их баланс */
   guests: reports.route({ method: 'GET' }).handler(() => listPcGuests()),
+  /** Цены ПК-зала, которые сайт отдаёт кассе */
   prices: see.route({ method: 'GET' }).handler(() => getPrices()),
   /** Прайс зала: касса заберёт его при следующем обмене */
   savePrices: manage.input(pricesSchema).handler(({ input, context }) => savePrices(input, context.user.id)),
+  /** Правила игры в долг в ПК-зале */
   credit: see.route({ method: 'GET' }).handler(() => getCredit()),
   /** Лимиты долга по уровням доверия: касса получит их при следующем обмене */
   saveCredit: manage.input(creditLimitsSchema).handler(({ input, context }) => saveCredit(input, context.user.id)),

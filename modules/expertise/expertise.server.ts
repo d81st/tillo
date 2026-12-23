@@ -45,6 +45,7 @@ const work = expertise.meta({ perms: ['expertise.manage', 'expertise.own'] });
 
 export const expertiseFns = {
   cases: {
+    /** Дела по автоэкспертизе */
     list: view
       .route({ method: 'GET' })
       .input(listQuery)
@@ -53,7 +54,9 @@ export const expertiseFns = {
     save: manage
       .input(saveCaseSchema)
       .handler(({ input: { id, ...d }, context }) => (id ? updateCase(id, d, context.user) : createCase(d, context.user))),
+    /** Сменить состояние дела */
     setStatus: work.input(statusInputSchema).handler(({ input, context }) => setCaseStatus(input.id, input.status, context.user)),
+    /** Принять оплату по делу */
     pay: expertise
       .meta({ perms: ['expertise.pay'] })
       .input(payCaseInputSchema)
@@ -67,6 +70,7 @@ export const expertiseFns = {
     saveDetails: work
       .input(detailsInputSchema)
       .handler(({ input: { id, ...patch }, context }) => saveCaseDetails(id, parseDetailsPatch(patch), context.user)),
+    /** История дела */
     events: view
       .route({ method: 'GET' })
       .input(caseIdSchema)
@@ -83,6 +87,7 @@ export const expertiseFns = {
     }),
   },
   experts: {
+    /** Эксперты */
     list: manage
       .route({ method: 'GET' })
       .input(expertsListSchema)
@@ -91,6 +96,7 @@ export const expertiseFns = {
     save: manage
       .input(saveExpertSchema)
       .handler(({ input: { id, ...d }, context }) => (id ? updateExpert(id, d, context.user) : createExpert(d, context.user))),
+    /** Убрать эксперта */
     remove: manage.input(expertIdSchema).handler(async ({ input, context }) => {
       await deleteExpert(input.id, context.user);
       return { ok: true };
