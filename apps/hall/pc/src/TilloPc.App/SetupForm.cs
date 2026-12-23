@@ -101,7 +101,7 @@ internal sealed class SetupForm : Form
     _busy = false;
     var text = KioskInstall.Describe(command, code, guest);
     if (code is not (KioskInstall.ExitOk or KioskInstall.ExitCancelled) && Installer.LastLogLine() is { } last) text += $"\n{last}";
-    _result.ForeColor = code == KioskInstall.ExitOk ? Theme.Accent : code == KioskInstall.ExitCancelled ? Theme.Muted : Theme.Danger;
+    _result.ForeColor = code == KioskInstall.ExitOk ? Theme.Good : code == KioskInstall.ExitCancelled ? Theme.Muted : Theme.Danger;
     UpdateView(text);
   }
 

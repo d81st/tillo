@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { after, before, describe, test } from 'node:test';
-import { generateKeyPairSync, sign } from 'node:crypto';
+import { createHash, generateKeyPairSync, sign } from 'node:crypto';
 import { Staff } from './staff.js';
 import { Cloud } from './cloud.js';
 import { Db } from './db.js';
@@ -522,6 +522,45 @@ describe('связь с сайтом', () => {
     st = await cloud.sync();
     assert.deepEqual([st.linked, st.revoked, st.app, st.pending], [false, false, '', 1]);
     assert.ok(!JSON.stringify(db.all(`SELECT * FROM settings WHERE key LIKE 'cloud.%'`)).includes('key-'));
+  });
+
+  test('фирменный стиль: цвет и логотип — на экраны; негодная картинка — без неё; отключили услугу или кассу — обычный вид', async () => {
+    site.codes.set('777777', 'key-'.padEnd(43, 'c'));
+    await cloud.pair('777777');
+    const look = () => hall.stateFor(ids[0]).brand;
+    assert.equal(look(), null);
+    const png = Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(50, 1)]);
+    const hash = createHash('sha256').update(png).digest('hex').slice(0, 16);
+    site.brand = { mark: `teal-${hash}`, accent: '#1fa3a3', logo: { hash, data: png.toString('base64') } };
+    await cloud.sync();
+    assert.deepEqual(look(), { accent: '#1fa3a3', logo: hash });
+    assert.deepEqual(hall.brandLogo(hash), png);
+    assert.equal(hall.brandLogo('0'.repeat(16)), null);
+    // Метка та же — второй раз не забираем
+    const asked = () => site.calls.filter((c) => c === 'GET /brand').length;
+    const n = asked();
+    await cloud.sync();
+    assert.equal(asked(), n);
+    // Не картинка, не тот файл — вид без логотипа; непонятный цвет — остаётся прежний, причина видна
+    const page = Buffer.from('<svg onload=alert(1)>');
+    for (const [k, logo] of [{ hash: createHash('sha256').update(page).digest('hex').slice(0, 16), data: page.toString('base64') }, { hash: '1'.repeat(16), data: png.toString('base64') }].entries()) {
+      site.brand = { mark: `red-${k}`, accent: '#f2605c', logo };
+      await cloud.sync();
+      assert.deepEqual(look(), { accent: '#f2605c', logo: '' });
+    }
+    assert.equal(hall.brandLogo(''), null);
+    site.brand = { mark: 'x-', accent: 'red;', logo: null };
+    assert.match((await cloud.sync()).lastError!, /непонятный цвет/);
+    assert.equal(look()?.accent, '#f2605c');
+    site.brand = null;
+    assert.equal((await cloud.sync()).lastError, null);
+    assert.equal(look(), null);
+    site.brand = { mark: 'blue-', accent: '#4f8cff', logo: null };
+    await cloud.sync();
+    assert.equal(look()?.accent, '#4f8cff');
+    cloud.unlink();
+    assert.equal(look(), null);
+    site.brand = null;
   });
 
   test('договор с сайтом: касса ждёт только те поля, что присылает сайт, и шлёт то, что сайт принимает', () => {

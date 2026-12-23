@@ -33,6 +33,8 @@ public sealed record ScreenView
 {
   public ScreenMode Mode { get; init; }
   public string Club { get; init; } = "";
+  /** Фирменный стиль клуба; null — обычный вид */
+  public BrandState? Brand { get; init; }
   public string PcName { get; init; } = "";
   public string Zone { get; init; } = "";
   public IReadOnlyList<PriceLine> Prices { get; init; } = [];
@@ -77,7 +79,7 @@ public sealed record ScreenView
     // Подключён, но кассу ещё не видел (запуск без связи): закрыто
     if (state is null) return new ScreenView { Mode = ScreenMode.Free, Online = online, Notice = notice };
 
-    var view = new ScreenView { Club = state.Club, PcName = state.PcName, Zone = state.Zone, Prices = state.Prices, TzOffsetMin = state.TzOffsetMin, Reservation = state.Reservation, Call = state.Call, RulesText = state.RulesText, LoginIdleSec = state.LoginIdleSec, MonitorOffMin = state.MonitorOffMin, Online = online, Notice = notice };
+    var view = new ScreenView { Club = state.Club, Brand = state.Brand, PcName = state.PcName, Zone = state.Zone, Prices = state.Prices, TzOffsetMin = state.TzOffsetMin, Reservation = state.Reservation, Call = state.Call, RulesText = state.RulesText, LoginIdleSec = state.LoginIdleSec, MonitorOffMin = state.MonitorOffMin, Online = online, Notice = notice };
     if (state.Service) return view with { Mode = ScreenMode.Service };
     var s = state.Session;
     if (s is null) return view with { Mode = ScreenMode.Free };

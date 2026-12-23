@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { AddressInfo } from 'node:net';
@@ -33,6 +34,8 @@ export interface ShowOptions {
   uiDir?: string;
   /** Пустая касса: первая настройка с нуля */
   empty?: boolean;
+  /** Клуб с фирменным стилем: цвет и логотип (PNG), будто их прислал сайт */
+  brand?: { accent: string; logo: Buffer };
   /** У части занятых компьютеров «пропал свет» — для кнопки «пауза всем отключившимся» */
   outage?: boolean;
   /** Связь с сайтом; без неё придуманные сессии не попадут в отчёты настоящего бизнеса */
@@ -95,6 +98,10 @@ export async function startShow(o: ShowOptions): Promise<Show> {
   const sims: SimPc[] = [];
   /** Имитатор по номеру компьютера — чтобы «гость» мог сесть сам */
   const simOf = new Map<number, SimPc>();
+  if (o.brand) {
+    const hash = createHash('sha256').update(o.brand.logo).digest('hex').slice(0, 16);
+    hall.setBrand({ mark: 'show', accent: o.brand.accent, logo: { hash, data: o.brand.logo.toString('base64') } });
+  }
   if (!o.empty) await fill();
   // Имитаторы подключаются к уже работающему серверу, поэтому «это показ» он отвечает только теперь, когда зал заполнен:
   // по этой метке второй щелчок по ярлыку и проверка на Windows узнают, что показ готов

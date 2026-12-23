@@ -78,6 +78,11 @@ export const pcStateSchema = z.object({
   reservation: z.object({ guest: z.string().max(80), from: z.number(), to: z.number() }).nullable().default(null),
   /** «Позвать администратора»: '' — не звали, 'wait' — позвали, ждём, 'coming' — администратор идёт (несколько секунд) */
   call: z.enum(['', 'wait', 'coming']).default(''),
+  /**
+   * Фирменный стиль клуба: цвет кнопок и знака (#rrggbb, под белую надпись) и отпечаток логотипа ('' — без логотипа; сам файл —
+   * GET /api/pc-logo/<отпечаток>). null — обычный вид Tillo
+   */
+  brand: z.object({ accent: z.string().regex(/^#[0-9a-f]{6}$/), logo: z.string().regex(/^([0-9a-f]{16})?$/) }).nullable().default(null),
   /** Правила клуба для согласия гостя при первом входе; пусто — не показываем */
   rulesText: z.string().max(4000).default(''),
   /** Очищать экран входа, если гость ничего не делает столько секунд; 0 — не очищать */

@@ -13,6 +13,8 @@ export interface SiteNews {
   pricesVersion?: number;
   productsHash?: string;
   staffHash?: string;
+  /** Метка фирменного стиля; '' — обычный вид; старый сайт не присылает */
+  brand?: string;
   onlineTopupsPaid?: number;
   /** Поменяли лимиты долга */
   credit?: boolean;

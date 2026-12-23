@@ -132,7 +132,8 @@ public sealed class PcAgent
       lock (_gate)
       {
         var v = ScreenView.From(_state, Clock.Now, Online, !string.IsNullOrEmpty(_settings.Key), _notice) with { WifiRefused = _wifiRefused && !Online };
-        // До первой связи с кассой показываем имя из настроек
+        // До первой связи с кассой показываем имя, клуб и его вид из настроек; отключённый компьютер ничей — вид обычный
+        if (_state is null && v.Mode != ScreenMode.NotPaired) v = v with { Club = _settings.Club, Brand = _settings.Brand };
         return v.PcName.Length == 0 ? v with { PcName = _settings.PcName } : v;
       }
     }
@@ -521,13 +522,19 @@ public sealed class PcAgent
   public UpdateReport? UpdateReport { get; set; }
 
   /** Адрес файла выпуска на кассе: тот же порт и шифрованная связь, что и у программы */
-  public Uri? UpdateUri(string version) =>
-    HallUri is { } u && ProgramUpdate.ValidVersion(version) ? new UriBuilder("https", u.Host, u.Port, "/api/pc-update/" + version).Uri : null;
+  public Uri? UpdateUri(string version) => ProgramUpdate.ValidVersion(version) ? HallFile("/api/pc-update/" + version) : null;
 
-  /** Скачать файл выпуска с кассы: по ключу компьютера, с проверкой сертификата кассы по запомненному отпечатку */
-  public async Task<Stream> OpenUpdate(UpdateOffer offer, CancellationToken ct)
+  private Uri? HallFile(string path) => HallUri is { } u ? new UriBuilder("https", u.Host, u.Port, path).Uri : null;
+
+  public Task<Stream> OpenUpdate(UpdateOffer offer, CancellationToken ct) => OpenFile(UpdateUri(offer.Version), TimeSpan.FromMinutes(10), ct);
+
+  /** Логотип клуба; отпечаток проверяет BrandLogo */
+  public Task<Stream> OpenLogo(string hash, CancellationToken ct) => OpenFile(BrandLogo.ValidHash(hash) ? HallFile("/api/pc-logo/" + hash) : null, TimeSpan.FromSeconds(30), ct);
+
+  /** Скачать файл с кассы: по ключу компьютера, с проверкой сертификата кассы по запомненному отпечатку */
+  private async Task<Stream> OpenFile(Uri? uri, TimeSpan timeout, CancellationToken ct)
   {
-    var uri = UpdateUri(offer.Version) ?? throw new HttpRequestException("Нет адреса кассы");
+    if (uri is null) throw new HttpRequestException("Нет адреса кассы");
     string key;
     lock (_gate) key = _settings.Key ?? "";
     if (key.Length == 0) throw new HttpRequestException("Компьютер не подключён к кассе");
@@ -537,7 +544,7 @@ public sealed class PcAgent
       UseProxy = false,
       ServerCertificateCustomValidationCallback = (_, cert, _, _) => cert is not null && AcceptCertificate(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(cert.GetRawCertData()))),
     };
-    var http = new HttpClient(handler, disposeHandler: true) { Timeout = TimeSpan.FromMinutes(10) };
+    var http = new HttpClient(handler, disposeHandler: true) { Timeout = timeout };
     try
     {
       using var req = new HttpRequestMessage(HttpMethod.Get, uri);
@@ -546,7 +553,7 @@ public sealed class PcAgent
       if (!res.IsSuccessStatusCode)
       {
         res.Dispose();
-        throw new HttpRequestException($"Касса не отдала выпуск ({(int)res.StatusCode})");
+        throw new HttpRequestException($"Касса не отдала файл ({(int)res.StatusCode})");
       }
       return new DisposeWith(await res.Content.ReadAsStreamAsync(ct), res, http);
     }
@@ -889,6 +896,11 @@ public sealed class PcAgent
       if (state.PcName.Length > 0 && state.PcName != _settings.PcName)
       {
         _settings = _settings with { PcName = state.PcName };
+        _store.Save(_settings);
+      }
+      if (state.Club != _settings.Club || state.Brand != _settings.Brand)
+      {
+        _settings = _settings with { Club = state.Club, Brand = state.Brand };
         _store.Save(_settings);
       }
       if (state.ExitPin != _settings.ExitPin)

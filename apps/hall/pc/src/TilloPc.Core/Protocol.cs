@@ -39,6 +39,8 @@ public sealed record PcState
   public ReservationState? Reservation { get; init; }
   /** «Позвать администратора»: пусто — не звали, "wait" — позвали и ждём ответа, "coming" — администратор идёт */
   public string Call { get; init; } = "";
+  /** Фирменный стиль клуба; null — обычный вид. Старая касса не присылает */
+  public BrandState? Brand { get; init; }
   /** Правила клуба: показываются гостю при первом входе с аккаунтом; пусто — экран правил не нужен */
   public string RulesText { get; init; } = "";
   /** Экран входа очищается, если гость ничего не делает столько секунд; 0 — не очищается. Старая касса не присылает — минута */
@@ -52,6 +54,13 @@ public sealed record PcState
   /** Запуск только из списка: игры, их лаунчеры и разрешённые программы (пути к программам или папкам) */
   public bool AllowOnly { get; init; }
   public List<string> AllowedApps { get; init; } = [];
+}
+
+/** Фирменный стиль: цвет «#rrggbb» (под белую надпись) и отпечаток логотипа — пусто, если его нет. Сам файл — BrandLogo */
+public sealed record BrandState
+{
+  public string Accent { get; init; } = "";
+  public string Logo { get; init; } = "";
 }
 
 /** Строка цен на экране: «1 час» — «15 000 сум» */

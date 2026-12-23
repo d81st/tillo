@@ -1,6 +1,6 @@
 import { shrinkImage } from '../files/shrinkImage';
 
-/** Логотип: до 512 точек, прозрачность сохраняется (WebP; где браузер его не пишет — PNG) */
+/** Логотип: до 512 точек, прозрачность сохраняется. PNG, а не WebP: его читает и программа игрового ПК */
 async function shrinkLogo(file: File): Promise<Blob> {
   const bitmap = await createImageBitmap(file);
   try {
@@ -13,7 +13,7 @@ async function shrinkLogo(file: File): Promise<Blob> {
       if (!ctx) break;
       ctx.imageSmoothingQuality = 'high';
       ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/webp', 0.92));
+      const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
       if (blob && blob.size <= 380_000) return blob;
     }
   } finally {

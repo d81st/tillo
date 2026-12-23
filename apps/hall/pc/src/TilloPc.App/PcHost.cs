@@ -31,6 +31,12 @@ internal sealed class PcHost : IAsyncDisposable
   private readonly UpdateStager? _updates;
   private readonly string _version;
   private readonly string _dataDir;
+  private readonly BrandLogo _logos;
+  /** Вид, который уже на экране; логотип, который ещё качается, — не раньше этого времени */
+  private BrandState? _look;
+  private bool _logoShown = true;
+  private DateTime _logoRetry = DateTime.MinValue;
+  private int _logoLoading;
   private string _updateDone = "";
   private DateTime _updateRetry = DateTime.MinValue;
   private int _updating;
@@ -53,6 +59,7 @@ internal sealed class PcHost : IAsyncDisposable
     _agent = new PcAgent(store, machine: machine, version: version);
     // Обновление по сети — только в рабочем режиме и только если в программу зашит ключ проверки выпусков
     if (o.Kiosk && ReleaseKey.Pem.Length > 0) _updates = new UpdateStager(KioskInstall.UpdateDir(_dataDir), ReleaseKey.Pem, version, _agent.OpenUpdate);
+    _logos = new BrandLogo(_dataDir, _agent.OpenLogo);
     _link = new HallConnection(_agent);
     _link.Log += m => _log.Write(m);
     _lock = new LockForm(_agent, o.Kiosk, o.Hall, index);
@@ -341,9 +348,70 @@ internal sealed class PcHost : IAsyncDisposable
     _lock.AllowClose();
   }
 
+  /** Фирменный стиль: цвет — сразу, логотип — с диска или с кассы; пока его нет, на экране буква названия */
+  private void Dress(BrandState? brand)
+  {
+    if (brand != _look)
+    {
+      _look = brand;
+      _logoShown = string.IsNullOrEmpty(brand?.Logo);
+      _logoRetry = DateTime.MinValue;
+      Theme.SetAccent(brand?.Accent);
+      _lock.ApplyBrand(null);
+      Theme.Repaint(_games);
+    }
+    if (_logoShown || DateTime.UtcNow < _logoRetry || Interlocked.Exchange(ref _logoLoading, 1) == 1) return;
+    _logoRetry = DateTime.UtcNow.AddSeconds(30);
+    _ = Task.Run(async () =>
+    {
+      try
+      {
+        var bytes = await _logos.Get(brand!.Logo, _stop.Token);
+        var picture = bytes is null ? null : Decode(bytes);
+        Post(() =>
+        {
+          // Пока качали, вид сменили — эта картинка уже не та
+          if (_look != brand || _lock.IsDisposed)
+          {
+            picture?.Dispose();
+            return;
+          }
+          _logoShown = true;
+          if (picture is not null) _lock.ApplyBrand(picture);
+          else _log.Write("Логотип клуба не подошёл — на экране первая буква названия");
+        });
+      }
+      catch (Exception e)
+      {
+        // Связи ещё нет — попробуем через полминуты
+        if (_agent.Online && !_stop.IsCancellationRequested) _log.Write($"Логотип клуба: {e.Message}");
+      }
+      finally
+      {
+        Interlocked.Exchange(ref _logoLoading, 0);
+      }
+    });
+  }
+
+  private static Bitmap? Decode(byte[] bytes)
+  {
+    try
+    {
+      using var s = new MemoryStream(bytes);
+      using var raw = Image.FromStream(s);
+      // Своя копия: исходной картинке поток нужен всё время, пока она жива
+      return new Bitmap(raw);
+    }
+    catch (Exception e) when (e is ArgumentException or ExternalException or OutOfMemoryException)
+    {
+      return null;
+    }
+  }
+
   private void Render()
   {
     var v = _agent.View;
+    Dress(v.Brand);
     _lock.Render(v);
     var playing = v.Mode == ScreenMode.Session;
     if (_kiosk) _hook?.SetActive(!playing);

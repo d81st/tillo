@@ -369,6 +369,7 @@ export class Cloud {
       this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
+    this.hall.setBrand(null);
     this.hangUp();
     this.lastError = null;
     this.skew = null;
@@ -478,6 +479,7 @@ export class Cloud {
     await this.part(() => this.pullPrices(n.pricesVersion ?? 0));
     await this.part(() => this.pullProducts(n.productsHash));
     await this.part(() => this.pullStaff(n.staffHash));
+    await this.part(() => this.pullBrand(n.brand));
     await this.pullCredit(now);
   }
 
@@ -568,6 +570,14 @@ export class Cloud {
     const out = await this.call<{ staff: CloudStaff[] }>('GET', '/staff');
     this.staff.applyCloudList(out.staff ?? []);
     this.set('staffHash', hash);
+  }
+
+  /** Фирменный стиль на сайте сменили, подключили или отключили — экраны компьютеров перекрашиваются */
+  private async pullBrand(mark: string | undefined): Promise<void> {
+    if (mark === undefined || mark === this.hall.brandMark) return;
+    if (!mark) return this.hall.setBrand(null);
+    const out = await this.call<{ mark: string; brand: { accent: string; logo: { hash: string; data: string } | null } | null }>('GET', '/brand');
+    this.hall.setBrand(out.brand && { mark: out.mark, ...out.brand });
   }
 
   /** Прайс на сайте новее того, что в кассе, — забираем и применяем целиком */

@@ -3,7 +3,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { BRAND_COLORS } from './brand.types.js';
+import { BRAND_ACCENT, BRAND_COLORS } from './brand.types.js';
 import { isReserved, saveBrandSchema } from './brand.schema.js';
 import { slugFrom } from './brand.slug.js';
 
@@ -23,6 +23,7 @@ test('палитра бизнеса: у каждого цвета есть от�
     const m = css.match(new RegExp(`\\[data-brand='${color}'\\] \\{ --brand-d: (#[0-9a-f]{6}); --brand-l: (#[0-9a-f]{6}); \\}`));
     assert.ok(m, `в brand.css нет цвета ${color}`);
     const [, dark, light] = m;
+    assert.equal(BRAND_ACCENT[color], dark, `${color}: цвет для игровых ПК отстал от brand.css`);
     // Надписи на кнопках крупные и жирные: им достаточно 3:1 (WCAG); мелкому тексту нужно 4,5:1
     const checks: Array<[string, number, number]> = [
       ['белая надпись на кнопке, тёмная тема', contrast(dark, '#ffffff'), 3],

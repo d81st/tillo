@@ -308,6 +308,17 @@ pub async fn pc_update(State(app): State<App>, Path(version): Path<String>, head
     Ok((head, Body::from_stream(ReaderStream::new(file))))
 }
 
+/// Логотип клуба для экрана компьютера — тоже по его ключу. В адресе отпечаток: сменили логотип — это другой адрес
+pub async fn pc_logo(State(app): State<App>, Path(hash): Path<String>, headers: HeaderMap) -> std::result::Result<impl IntoResponse, super::Refusal> {
+    let key = headers.get("x-pc-key").and_then(|k| k.to_str().ok()).filter(|k| k.len() >= 20).unwrap_or("").to_owned();
+    let (known, logo) = app.kassa.hall.ask(move |h, _| Ok((h.pc_by_key(&key)?.is_some(), h.brand_logo(&hash)?))).await?;
+    if !known {
+        return Err(Error::hall(Code::Auth, "Нет доступа").into());
+    }
+    let logo = logo.ok_or_else(|| Error::hall(Code::NotFound, "Такого логотипа нет"))?;
+    Ok(([(CONTENT_TYPE, "application/octet-stream")], logo))
+}
+
 /* ============================== Связь с сайтом ============================== */
 
 impl App {

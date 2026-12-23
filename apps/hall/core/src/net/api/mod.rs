@@ -380,6 +380,7 @@ pub(super) fn routes(app: App) -> Router {
         .route("/login", post(routes::login))
         // Файл выпуска для компьютера зала: он входит своим ключом, а не как сотрудник
         .route("/pc-update/{version}", get(routes::pc_update))
+        .route("/pc-logo/{hash}", get(routes::pc_logo))
         .merge(Router::new().route("/setup", post(routes::setup)).route_layer(from_fn(this_computer)));
     let staff = routes::staff().route_layer(locked.clone());
     let admin = routes::admin().route_layer(from_fn(admin_only)).route_layer(locked);

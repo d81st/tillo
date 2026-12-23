@@ -157,6 +157,15 @@ export interface GuestRules {
   rulesText: string;
 }
 
+/** Логотип не больше 400 КБ, PNG или JPEG (их читает Windows), и это тот самый файл: отпечаток — начало его SHA-256 */
+const LOGO_MAX = 400_000;
+function isLogo(l: { hash: string; data: string }): boolean {
+  if (l.data.length > (LOGO_MAX * 4) / 3 + 4) return false;
+  const bytes = Buffer.from(l.data, 'base64');
+  const picture = bytes.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])) || bytes.subarray(0, 3).equals(Buffer.from([0xff, 0xd8, 0xff]));
+  return picture && createHash('sha256').update(bytes).digest('hex').slice(0, 16) === l.hash;
+}
+
 export const DEFAULT_GUEST_RULES: GuestRules = { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 60, monitorOffMin: 0, rulesText: '' };
 
 export interface PcView {
@@ -1100,6 +1109,38 @@ export class Hall {
     this.db.run(`DELETE FROM settings WHERE key = 'pricesFromSite'`);
   }
 
+  /* ---------- Фирменный стиль ---------- */
+
+  private get brand(): { mark: string; accent: string; logo: string } | null {
+    const v = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'brand'`)?.value;
+    return v ? (JSON.parse(v) as { mark: string; accent: string; logo: string }) : null;
+  }
+
+  /** Метка вида, который уже на экранах; '' — обычный */
+  get brandMark(): string {
+    return this.brand?.mark ?? '';
+  }
+
+  /** Вид с сайта — на все экраны; null — обычный. Картинку, которую компьютер не покажет, не берём: будет буква названия */
+  setBrand(b: { mark: string; accent: string; logo: { hash: string; data: string } | null } | null): void {
+    if (!b && !this.brand) return;
+    if (b && !/^#[0-9a-f]{6}$/.test(b.accent)) throw new HallError('VALIDATION', 'Сайт прислал непонятный цвет клуба');
+    const logo = b?.logo && isLogo(b.logo) ? b.logo : null;
+    this.batch(() => {
+      this.db.run(`DELETE FROM settings WHERE key IN ('brand', 'brandLogo')`);
+      if (b) this.db.run(`INSERT INTO settings (key, value) VALUES ('brand', ?)`, JSON.stringify({ mark: b.mark, accent: b.accent, logo: logo?.hash ?? '' }));
+      if (logo) this.db.run(`INSERT INTO settings (key, value) VALUES ('brandLogo', ?)`, logo.data);
+      this.syncAll();
+    });
+  }
+
+  /** Файл логотипа для компьютера; отпечаток не тот (вид уже сменили) — null */
+  brandLogo(hash: string): Buffer | null {
+    if (!hash || this.brand?.logo !== hash) return null;
+    const v = this.db.get<{ value: string }>(`SELECT value FROM settings WHERE key = 'brandLogo'`)?.value;
+    return v ? Buffer.from(v, 'base64') : null;
+  }
+
   zoneOf(pcId: number): string {
     return this.pcRow(pcId).zone;
   }
@@ -1284,6 +1325,7 @@ export class Hall {
         return h ? { guest: h.guestName, from: h.from, to: h.to } : null;
       })(),
       call: pc.call_at !== null ? 'wait' : pc.call_ack_at !== null ? 'coming' : '',
+      brand: this.brand && { accent: this.brand.accent, logo: this.brand.logo },
       rulesText: this.guestRules.rulesText,
       loginIdleSec: this.guestRules.loginIdleSec,
       monitorOffMin: this.guestRules.monitorOffMin,

@@ -32,6 +32,7 @@ test('состояние для компьютера не теряет поле�
   // Компьютеры на связи и подтверждают — здесь проверяется не связь, а то, что касса им шлёт
   hall.attach({ isOnline: () => true, push: async () => true, drop: () => {} });
   hall.setClubName('Arena');
+  hall.setBrand({ mark: 'teal-', accent: '#1fa3a3', logo: null });
   hall.setTariff({ hourlyRate: 12_000 });
   const [a, b, c] = ['ПК 1', 'ПК 2', 'ПК 3'].map((name) => hall.addPc({ name, zone: 'Общий' }).id);
   hall.openShift({ cashStart: 0, operator: 'Дильшод' });

@@ -20,7 +20,7 @@ const frameSchema = z.object({
 });
 
 /** Темы, после которых метки кассы могли измениться. Свои загрузки кассы (pc-hall) сюда не входят */
-const TOPICS = new Set(['online-payments', 'pc-prices', 'pc-credit', 'pc-apps', 'settings', 'integrations', 'products', 'sales', 'users']);
+const TOPICS = new Set(['online-payments', 'pc-prices', 'pc-credit', 'pc-apps', 'settings', 'integrations', 'products', 'sales', 'users', 'brand']);
 /** Этого касса ждёт прямо сейчас: гость стоит с телефоном, кассу отключают. Остальное собираем в одно сообщение */
 const URGENT = new Set(['online-payments', 'pc-apps', 'settings']);
 const CALM_MS = 3_000;

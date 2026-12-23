@@ -97,6 +97,7 @@ test('случайные дни: беды сайта, деньги, гости �
     [3, () => both({ method: 'GET', path: `/api/online-topups/${pick([topup, 700, 5])}`, as: 'operator' })],
     [3, async () => each((s) => { for (const t of s.online.values()) if (t.status === 'pending' && t.id % 3 !== 0) t.status = 'paid'; })],
     [1, async () => each((s) => s.online.clear())],
+    [1, async () => { const brand = chance(0.3) ? null : { mark: String(int(1, 9)), accent: pick(['#1fa3a3', '#f2605c', 'red']), logo: null }; each((s) => (s.brand = brand)); }],
     [3, async () => { const [path, code] = [pick(['/topups', '/sessions', '/shifts', '/bar-sales', '/heartbeat', '/pcs', '/online-topups', 'GET /staff', '/license', '/credit', 'GET /products']), pick([500, 400, 404])]; each((s) => s.broken.set(path, code)); }],
     [4, async () => each((s) => s.broken.clear())],
     [2, async () => { const down = chance(0.4); each((s) => (s.down = down)); }],
@@ -358,6 +359,50 @@ describe('особые случаи', () => {
     }
     await roll(null);
     await k.both({ method: 'GET', path: '/api/journal', as: 'admin' });
+  });
+
+  test('фирменный стиль: цвет и логотип доходят до экранов одинаково, файл — по ключу компьютера', async () => {
+    const k = await linkedPair('brand', 1);
+    await k.pair();
+    const [png, page] = [Buffer.concat([Buffer.from('89504e470d0a1a0a', 'hex'), Buffer.alloc(300_000, 1)]), Buffer.from('<svg/>')];
+    const of = (b: Buffer) => ({ hash: createHash('sha256').update(b).digest('hex').slice(0, 16), data: b.toString('base64') });
+    const good = of(png);
+    const look = (accent: string, logo: ReturnType<typeof of> | null, mark = `${accent}-${logo?.hash ?? ''}`) => ({ mark, accent, logo });
+    const looks: Array<[ReturnType<typeof look> | null, unknown]> = [
+      [look('#1fa3a3', good), { accent: '#1fa3a3', logo: good.hash }],
+      [look('#f2605c', of(page)), { accent: '#f2605c', logo: '' }],
+      [look('#f2605c', { ...good, hash: '1'.repeat(16) }), { accent: '#f2605c', logo: '' }],
+      [look('#f2605c', { ...good, data: '%%' }, 'порча'), { accent: '#f2605c', logo: '' }],
+      [look('#F2605C', good), { accent: '#f2605c', logo: '' }],
+      [null, null],
+      [look('#1fa3a3', good), { accent: '#1fa3a3', logo: good.hash }],
+    ];
+    for (const [brand, want] of looks) {
+      k.each((s) => (s.brand = brand));
+      await k.sync();
+      for (const kassa of [k.node, k.rust]) {
+        const [sim] = kassa.sims.values();
+        await sim.until(() => JSON.stringify(sim.state?.brand) === JSON.stringify(want));
+      }
+    }
+    for (const kassa of [k.node, k.rust]) {
+      const [sim] = kassa.sims.values();
+      const load = (hash: string, key: string) =>
+        new Promise<[number, Buffer]>((resolve) => {
+          request({ port: kassa.port, host: '127.0.0.1', path: `/api/pc-logo/${hash}`, headers: { 'x-pc-key': key } }, (res) => {
+            const parts: Buffer[] = [];
+            res.on('data', (c) => parts.push(c)).on('end', () => resolve([res.statusCode!, Buffer.concat(parts)]));
+          }).end();
+        });
+      const [status, file] = await load(good.hash, sim.key!);
+      assert.deepEqual([status, file.equals(png)], [200, true]);
+      assert.deepEqual([(await load(good.hash, 'x'.repeat(43)))[0], (await load('1'.repeat(16), sim.key!))[0]], [401, 404]);
+    }
+    await k.both({ method: 'POST', path: '/api/cloud/unlink', as: 'admin' });
+    for (const kassa of [k.node, k.rust]) {
+      const [sim] = kassa.sims.values();
+      await sim.until(() => sim.state?.brand === null);
+    }
   });
 
   // Хранилище Windows отсюда не подменить: там доверие проверяет только отказ чужому сертификату

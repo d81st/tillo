@@ -310,6 +310,23 @@ export default function pchallTests() {
     assert.deepEqual([first.t, first.online.on, first.onlineTopupsPaid], ['news', false, 0]);
     const meta = (await appCall('POST', '/heartbeat', {}, key)).data;
     assert.deepEqual([first.pricesVersion, first.productsHash, first.staffHash], [meta.pricesVersion, meta.productsHash, meta.staffHash], 'метки те же, что в ответе на отметку');
+    // Фирменный стиль (глава 63): подключили услугу — касса узнаёт сама и забирает цвет и логотип; WebP компьютеры не читают
+    assert.deepEqual([meta.brand, (await appCall('GET', '/brand', undefined, key)).data], ['', { mark: '', brand: null }]);
+    const logo = Buffer.concat([Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex'), Buffer.alloc(64, 7)]);
+    await rpc(owner).brand.save({ slug: 'pk-zal', color: 'violet', title: '', greeting: '', backdrop: 'glow' });
+    await rpc(owner).brand.setPicture({ kind: 'logo', file: new File([logo], 'x.png') });
+    await pool.query(`INSERT INTO business_extras (business_id, extra) VALUES (1, 'brand')`);
+    await rpc(owner).brand.save({ slug: 'pk-zal', color: 'teal', title: '', greeting: '', backdrop: 'glow' });
+    const { brand: mark } = await live.news();
+    assert.match(mark, /^teal-[0-9a-f]{16}$/);
+    const look = (await appCall('GET', '/brand', undefined, key)).data;
+    assert.deepEqual(look, { mark, brand: { accent: '#1fa3a3', logo: { hash: mark.slice(5), data: logo.toString('base64') } } });
+    assert.equal((await appCall('GET', '/brand')).status, 401);
+    await rpc(owner).brand.setPicture({ kind: 'logo', file: new File([Buffer.concat([Buffer.from('RIFF0000WEBPVP8 '), Buffer.alloc(64)])], 'x.webp') });
+    assert.notEqual((await live.news()).brand, mark);
+    assert.equal((await appCall('GET', '/brand', undefined, key)).data.brand.logo, null);
+    await pool.query(`DELETE FROM business_extras WHERE business_id = 1`);
+    await pool.query(`DELETE FROM business_brand WHERE business_id = 1`);
     // Запросы по подключению — те же обработчики: ответ, ошибка проверки, чужой раздел
     assert.deepEqual(await live.call('GET', '/me'), await appCall('GET', '/me', undefined, key).then((r) => ({ status: r.status, data: { ...r.data, serverTime: undefined } })));
     assert.equal((await live.call('POST', '/online-topups', { guestExtId: 'g-1', amount: 500 })).data.code, 'VALIDATION');

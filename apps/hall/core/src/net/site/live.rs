@@ -36,6 +36,8 @@ pub struct News {
     pub prices_version: Option<i64>,
     pub products_hash: Option<String>,
     pub staff_hash: Option<String>,
+    /// Метка фирменного стиля; пустая — обычный вид; старый сайт не присылает
+    pub brand: Option<String>,
     /// Сколько оплаченных пополнений ждёт на сайте
     pub online_topups_paid: Option<i64>,
     /// Поменяли лимиты долга

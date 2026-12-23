@@ -1,6 +1,6 @@
 import { asSystem, changed, config, type FastifyRequest, type NativeRoutes, parseBody, parseId, rateLimit, requestOrigin, withDefaults } from '@hub/kit';
 import { heartbeatSchema, onlineTopupSchema, pairSchema, pcsSchema, sessionsBatchSchema, barSalesBatchSchema, staffLoginSchema, shiftsBatchSchema, topupsBatchSchema } from './pchall.schema.js';
-import { appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, syncPcs, uploadSessions, uploadShifts, uploadTopups, withApp } from './pchall.app.service.js';
+import { appBrand, appGuests, appInfo, claimAppCode, createOnlineTopup, getOnlineTopup, heartbeat, markOnlineTopupApplied, paidOnlineTopups, syncPcs, uploadSessions, uploadShifts, uploadTopups, withApp } from './pchall.app.service.js';
 import type { AppRef } from './pchall.types.js';
 import { appPrices } from './pchall.prices.service.js';
 import { appProducts, uploadBarSales } from './pchall.bar.service.js';
@@ -83,6 +83,8 @@ export const clubAppRoutes: NativeRoutes = (root) => {
   r.post('/shifts', {}, async (req) => asAppChange(req, (app) => uploadShifts(app, parseBody(shiftsBatchSchema, req.body).shifts)));
   r.get('/license', {}, async (req) => asApp(req, (app) => appLicense(app, String((req.query as Record<string, unknown>).machine ?? ''))));
   r.get('/credit', {}, async (req) => asApp(req, () => appCredit()));
+  // Фирменный стиль — экранам игровых компьютеров
+  r.get('/brand', {}, async (req) => asApp(req, (app) => appBrand(app)));
   r.get('/guests', {}, async (req) => asApp(req, () => appGuests()));
   r.post('/online-topups', {}, async (req, reply) => {
     const out = await asApp(req, (app) => createOnlineTopup(app, parseBody(onlineTopupSchema, req.body), origin(req)));

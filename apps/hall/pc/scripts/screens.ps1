@@ -326,6 +326,31 @@ try {
     $pc = $null
 
   } catch { Fail '9' $_ }
+  # 9b. Клуб с фирменным стилем: свой цвет и логотип; потом то же без кассы — вид помнит сам компьютер
+  try {
+    $env:PLAY_BRAND = '#a974ff'
+    $hall = StartHall '1'
+    $env:PLAY_BRAND = ''
+    Until { try { (Invoke-WebRequest "$base/api/status" -UseBasicParsing).StatusCode -eq 200 } catch { $false } } 'касса с фирменным стилем запустилась' 60 | Out-Null
+    $headers.Remove('Authorization')
+    $setup = Api POST '/api/setup' @{ clubName = 'Arena Cyber'; login = 'admin'; name = 'Админ'; password = 'admin-123' }
+    $headers.Authorization = "Bearer $($setup.token)"
+    Api PUT '/api/tariffs' @{ zone = 'VIP'; hourlyRate = 12000 } | Out-Null
+    Api PUT '/api/exit-pin' @{ pin = '246810' } | Out-Null
+    $own = Api POST '/api/pcs' @{ name = 'ПК 7'; zone = 'VIP' }
+    $brandData = Join-Path $env:RUNNER_TEMP 'tillo-screens-brand'
+    $pc = StartPc @('--kiosk', '--hall', "127.0.0.1:$Port", '--pair', $own.code, '--data', $brandData)
+    Until { (Pc $own.id).online -and (Pc $own.id).reported.locked -eq $true } 'ПК с фирменным стилем подключился' | Out-Null
+    Start-Sleep -Seconds 4
+    Shot '18-brand' 'Фирменный стиль клуба: свой логотип и цвет кнопок'
+    StopPc $pc
+    Stop-Process -Id $hall.Id -Force
+    $pc = StartPc @('--kiosk', '--data', $brandData)
+    Start-Sleep -Seconds 6
+    Shot '18b-brand-no-hall' 'Тот же ПК включили без кассы: логотип, цвет и название клуба на месте'
+    StopPc $pc
+    $pc = $null
+  } catch { Fail '9b' $_ }
   # 10. Учебный режим: обычные окна «ПК 1», «ПК 2» — для знакомства на любом компьютере
   try {
     $hall = StartHall '1'

@@ -1,4 +1,49 @@
 {
+  "GET /brand": {
+    "response": {
+      "types": [
+        "object"
+      ],
+      "fields": {
+        "brand": {
+          "types": [
+            "null",
+            "object"
+          ],
+          "fields": {
+            "accent": {
+              "types": [
+                "string"
+              ]
+            },
+            "logo": {
+              "types": [
+                "null",
+                "object"
+              ],
+              "fields": {
+                "data": {
+                  "types": [
+                    "string"
+                  ]
+                },
+                "hash": {
+                  "types": [
+                    "string"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "mark": {
+          "types": [
+            "string"
+          ]
+        }
+      }
+    }
+  },
   "GET /credit": {
     "response": {
       "types": [
@@ -704,6 +749,11 @@
         "object"
       ],
       "fields": {
+        "brand": {
+          "types": [
+            "string"
+          ]
+        },
         "ok": {
           "types": [
             "boolean"
@@ -1853,6 +1903,11 @@
           ]
         },
         "staffHash": {
+          "types": [
+            "string"
+          ]
+        },
+        "brand": {
           "types": [
             "string"
           ]

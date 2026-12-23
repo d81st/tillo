@@ -483,7 +483,7 @@ impl Hall {
 
     pub fn unlink_site(&mut self) -> Result<()> {
         self.write(|c| Ok((forget_site(c)?, vec![])))?;
-        Ok(())
+        self.set_brand(None)
     }
 
     /// Владелец отключил кассу на сайте: ключ больше не действует. Очередь остаётся. Не тот ключ — ничего не делать: пока шёл

@@ -9,6 +9,7 @@
 
 mod bar;
 mod bookings;
+mod brand;
 mod games;
 mod guests;
 mod hardware;
@@ -45,6 +46,7 @@ use crate::secrets::Sealer;
 
 pub use bar::{Item, NewSale, Product, SaleItem, SaleView};
 pub use bookings::{BookingRules, BookingView, NewBooking};
+pub use brand::{SiteBrand, SiteLogo};
 pub use games::{ListedGame, NewGame};
 pub use guests::{Discount, GuestCard, GuestEdit, GuestView, Listed, Named, NewGuest, Referral, SiteCredit, SiteGuest};
 pub use hardware::PcHardware;

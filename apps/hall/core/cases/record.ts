@@ -144,6 +144,7 @@ const rare: Array<Partial<PcState>> = [
   { exitPin: { salt: 'c29sdA==', hash: 'aGFzaA==', iter: 100_000 }, muted: true, screenshots: true, cleanup: { accounts: false, apps: false } },
   { update: { version: '1.6.0', size: 81_234_567, sha256: 'ab'.repeat(32), signature: 'c2ln', auto: true }, call: 'wait' },
   { reservation: { guest: 'Бек', from: 1_800_000_000_000, to: 1_800_003_600_000 }, call: 'coming', rulesText: 'Не курить', loginIdleSec: 0, monitorOffMin: 15 },
+  { brand: { accent: '#1fa3a3', logo: '0123456789abcdef' } },
   { allowOnly: true, allowedApps: ['C:\\Games\\x.exe'], games: [{ id: 1, name: 'CS2', category: 'Шутеры', kind: 'steam', launch: '730', args: '' }, { id: 2, name: 'Игра', category: '', kind: 'exe', launch: 'D:\\g.exe', args: '-w' }] },
 ];
 await show.stop();

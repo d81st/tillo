@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startShow } from './show.js';
@@ -8,6 +9,7 @@ import { startShow } from './show.js';
  *   npm run playground        → http://localhost:4790, вход: admin / admin-123 или kassir / kassir-123
  *   PLAY_EMPTY=1              → пустая касса: первая настройка с нуля
  *   PLAY_OUTAGE=1             → у пяти занятых компьютеров «пропал свет» — для кнопки «пауза всем отключившимся»
+ *   PLAY_BRAND=#a974ff        → клуб с фирменным стилем: этот цвет и логотип pc/scripts/club-logo.png на экранах ПК
  *   HALL_CLOUD_URL=http://…   → включить связь с сайтом. Без этого она выключена нарочно: придуманные сессии
  *                               живого зала не должны попасть в отчёты настоящего бизнеса
  *   HALL_DB=файл              → база в файле (для проверки «касса переехала на другой адрес»); по умолчанию — в памяти
@@ -19,6 +21,7 @@ const show = await startShow({
   uiDir: join(dirname(fileURLToPath(import.meta.url)), '..', 'app', 'dist'),
   empty,
   outage: process.env.PLAY_OUTAGE === '1',
+  brand: process.env.PLAY_BRAND ? { accent: process.env.PLAY_BRAND, logo: readFileSync(fileURLToPath(new URL('../pc/scripts/club-logo.png', import.meta.url))) } : undefined,
   cloudUrl: process.env.HALL_CLOUD_URL,
   dbFile: process.env.HALL_DB,
   discoveryPort: Number(process.env.HALL_DISCOVERY_PORT ?? 4791),

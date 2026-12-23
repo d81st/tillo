@@ -336,6 +336,14 @@ pub struct Reservation {
     pub to: i64,
 }
 
+/// Фирменный стиль клуба: цвет `#rrggbb` и отпечаток логотипа (пусто — без него); файл — `GET /api/pc-logo/<отпечаток>`
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BrandLook {
+    pub accent: String,
+    pub logo: String,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum CallState {
     #[serde(rename = "")]
@@ -378,6 +386,7 @@ pub struct PcState {
     pub update: Option<UpdateOffer>,
     pub reservation: Option<Reservation>,
     pub call: CallState,
+    pub brand: Option<BrandLook>,
     pub rules_text: String,
     pub login_idle_sec: i64,
     pub monitor_off_min: i64,

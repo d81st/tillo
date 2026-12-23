@@ -226,6 +226,19 @@ internal sealed class LockForm : Form
   /** Программа закрывается целиком — окно можно закрыть */
   public void AllowClose() => _closing = true;
 
+  /** Фирменный стиль клуба: цвет уже в Theme, логотип — вместо буквы (null — буква) */
+  public void ApplyBrand(Bitmap? logo)
+  {
+    _zone.ForeColor = Theme.Accent;
+    Theme.Repaint(this);
+    _badge.Logo = logo;
+    // Знак — квадрат; логотип — в своих пропорциях: не выше и не шире, чем помещается над названием
+    var box = logo is null ? new Size(Theme.Px(72), Theme.Px(72)) : new Size(Theme.Px(320), Theme.Px(120));
+    var k = logo is null ? 1f : Math.Min((float)box.Width / logo.Width, (float)box.Height / logo.Height);
+    _badge.Size = logo is null ? box : new Size(Math.Max(1, (int)(logo.Width * k)), Math.Max(1, (int)(logo.Height * k)));
+    _stage.Invalidate(true);
+  }
+
   /** Нарисовать снимок экрана */
   public void Render(ScreenView v)
   {
@@ -240,7 +253,7 @@ internal sealed class LockForm : Form
     _tzOffsetMin = v.TzOffsetMin;
     UpdateClock();
     _link.Text = v.Mode == ScreenMode.NotPaired ? "" : v.Online ? "● на связи с кассой" : "● нет связи с кассой";
-    _link.ForeColor = v.Online ? Theme.Accent : Theme.Warn;
+    _link.ForeColor = v.Online ? Theme.Good : Theme.Warn;
 
     _callButton.Enabled = v.Call == "";
     _callButton.Text = v.Call switch { "wait" => "Администратор вызван — ожидайте", "coming" => "Администратор идёт к вам", _ => "Позвать администратора" };
@@ -429,7 +442,7 @@ internal sealed class LockForm : Form
         return;
       }
       _address.Text = found[0].Address;
-      _pairNotice.ForeColor = Theme.Accent;
+      _pairNotice.ForeColor = Theme.Good;
       _pairNotice.Text = found.Count == 1
         ? $"Нашли кассу «{found[0].Club}» — {found[0].Address}. Введите код из кассы."
         : $"В сети несколько касс: {string.Join(", ", found.Select(f => $"«{f.Club}» {f.Address}"))}. Подставлена первая — проверьте адрес.";
@@ -646,17 +659,18 @@ internal sealed class LockForm : Form
       path.AddEllipse(-gw / 4, r.Height - gh / 2, gw, gh);
       using var pg = new System.Drawing.Drawing2D.PathGradientBrush(path)
       {
-        CenterColor = Color.FromArgb(34, 34, 197, 94),
-        SurroundColors = [Color.FromArgb(0, 34, 197, 94)],
+        CenterColor = Color.FromArgb(34, Theme.Accent),
+        SurroundColors = [Color.FromArgb(0, Theme.Accent)],
       };
       g.FillRectangle(pg, r);
     }
   }
 
-  /** Знак клуба: скруглённый квадрат с первой буквой названия (своего логотипа касса пока не присылает) */
+  /** Знак клуба: скруглённый квадрат с первой буквой названия или логотип — у клуба с фирменным стилем */
   private sealed class Badge : Control
   {
     private string _letter = "T";
+    private Bitmap? _logo;
 
     public Badge()
     {
@@ -676,9 +690,34 @@ internal sealed class LockForm : Form
       }
     }
 
+    [System.ComponentModel.DesignerSerializationVisibility(System.ComponentModel.DesignerSerializationVisibility.Hidden)]
+    public Bitmap? Logo
+    {
+      get => _logo;
+      set
+      {
+        if (_logo != value) _logo?.Dispose();
+        _logo = value;
+        Invalidate();
+      }
+    }
+
+    protected override void Dispose(bool disposing)
+    {
+      if (disposing) _logo?.Dispose();
+      base.Dispose(disposing);
+    }
+
     protected override void OnPaint(PaintEventArgs e)
     {
       var g = e.Graphics;
+      if (_logo is not null)
+      {
+        g.InterpolationMode = System.Drawing.Drawing2D.InterpolationMode.HighQualityBicubic;
+        g.PixelOffsetMode = System.Drawing.Drawing2D.PixelOffsetMode.HighQuality;
+        g.DrawImage(_logo, ClientRectangle);
+        return;
+      }
       g.SmoothingMode = System.Drawing.Drawing2D.SmoothingMode.AntiAlias;
       var r = new Rectangle(0, 0, Width - 1, Height - 1);
       using var path = new System.Drawing.Drawing2D.GraphicsPath();
@@ -688,10 +727,10 @@ internal sealed class LockForm : Form
       path.AddArc(r.Right - d, r.Bottom - d, d, d, 0, 90);
       path.AddArc(r.X, r.Bottom - d, d, d, 90, 90);
       path.CloseFigure();
-      using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Color.FromArgb(52, 211, 110), Color.FromArgb(21, 128, 61), 45f))
+      using (var b = new System.Drawing.Drawing2D.LinearGradientBrush(r, Theme.BadgeFrom, Theme.BadgeTo, 45f))
         g.FillPath(b, path);
       using var f = new Font(Theme.FontName, Height * 0.42f, FontStyle.Bold, GraphicsUnit.Pixel);
-      TextRenderer.DrawText(g, _letter, f, r, Color.FromArgb(5, 46, 22), TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
+      TextRenderer.DrawText(g, _letter, f, r, Theme.OnAccent, TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.NoPadding);
     }
   }
 }

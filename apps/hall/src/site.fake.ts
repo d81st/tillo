@@ -50,6 +50,8 @@ export interface Site {
   /** Ответ сайта на запрос лицензии: null — ключ подписи не задан; иначе строка и подпись */
   license: { payload: string; signature: string } | null;
   licenseMachines: string[];
+  /** Фирменный стиль; null — обычный вид */
+  brand: { mark: string; accent: string; logo: { hash: string; data: string } | null } | null;
   /** Лимиты долга по уровням доверия, которые сайт отдаёт кассе */
   credit: Array<{ extId: string; level: string; limit: number }>;
   creditGets: number;
@@ -87,7 +89,7 @@ export const licenseKeys = generateKeyPairSync('ec', { namedCurve: 'P-256' });
 
 export async function fakeSite(now: () => number, tls?: { key: string; cert: string }): Promise<Site> {
   const site: Site = {
-    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, topupGets: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], credit: [], creditGets: 0, license: null, licenseMachines: [], onlineOn: true, online: new Map(),
+    url: '', codes: new Map(), keys: new Set(), pcs: [], pcsPuts: 0, topupGets: 0, statuses: new Map(), balances: new Map(), sessions: new Map(), topups: new Map(), shifts: new Map(), prices: null, reported: null, priceGets: 0, products: [], barSales: new Map(), staff: new Map(), guests: [], brand: null, credit: [], creditGets: 0, license: null, licenseMachines: [], onlineOn: true, online: new Map(),
     posts: 0, down: false, loseAnswer: false, reject: new Map(), rejectIf: null, now, broken: new Map(), calls: [], heard: [], slowMs: 0, sockets: false, tell: () => {}, kick: () => {}, close: async () => {},
   };
   /** Ответ сайта; null — связь оборвалась, ответа не будет */
@@ -125,7 +127,7 @@ export async function fakeSite(now: () => number, tls?: { key: string; cert: str
       for (const p of body.pcs) site.statuses.set(p.extId, p.status);
       for (const g of body.guests ?? []) site.balances.set(g.extId, g.balance);
       if (body.prices) site.reported = body.prices;
-      return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, staffHash: [...site.staff.values()].map((u) => `${u.userId}:${u.version}`).join('|') || 'none', productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined, onlineTopupsPaid: [...site.online.values()].filter((t) => t.status === 'paid' && !t.applied).length });
+      return send(200, { ok: true, serverTime: new Date(site.now()).toISOString(), online: { on: site.onlineOn, provider: 'test', title: 'Тестовая оплата', test: true }, pricesVersion: site.prices?.version ?? 0, brand: site.brand?.mark ?? '', staffHash: [...site.staff.values()].map((u) => `${u.userId}:${u.version}`).join('|') || 'none', productsHash: site.products.length ? JSON.stringify(site.products).length.toString(16) + site.products.map((p) => p.stock).join('.') : undefined, onlineTopupsPaid: [...site.online.values()].filter((t) => t.status === 'paid' && !t.applied).length });
     }
     if (method === 'POST' && path === '/sessions') {
       site.posts++;
@@ -173,6 +175,7 @@ export async function fakeSite(now: () => number, tls?: { key: string; cert: str
       site.licenseMachines.push(query.get('machine') ?? '');
       return send(200, site.license ? { configured: true, ...site.license } : { configured: false });
     }
+    if (method === 'GET' && path === '/brand') return send(200, { mark: site.brand?.mark ?? '', brand: site.brand && { accent: site.brand.accent, logo: site.brand.logo } });
     if (method === 'GET' && path === '/credit') {
       site.creditGets++;
       return send(200, { guests: site.credit });

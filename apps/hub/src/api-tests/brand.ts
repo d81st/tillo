@@ -9,6 +9,7 @@ export default function brandTests() {
 
   test(851, 'фирменный стиль: до оплаты виден только владельцу, после — всем; отключили — страницы нет, оформление цело', async () => {
     const root = await loginToken({ username: 'root', password: 'root-password-1' });
+    const from = (await pool.query('SELECT COALESCE(MAX(id), 0) AS id FROM audit_log')).rows[0].id;
     const before = await rpc(owner).brand.settings();
     assert.deepEqual([before.enabled, before.saved], [false, false]);
     assert.match(before.brand.slug, /^[a-z0-9-]{3,30}$/);
@@ -49,7 +50,7 @@ export default function brandTests() {
     await assert.rejects(page(good.slug), rpcFails(404, 'NO_PAGE'));
     assert.equal((await rpc(owner).brand.settings()).brand.title, 'Кибер Арена');
     await rpc(root).platform.setExtra({ id: 1, extra: 'brand', on: true });
-    const log = await pool.query(`SELECT action FROM audit_log WHERE business_id = 1 AND (action LIKE 'platform.extra%' OR action LIKE 'brand.%') ORDER BY id`);
+    const log = await pool.query(`SELECT action FROM audit_log WHERE business_id = 1 AND (action LIKE 'platform.extra%' OR action LIKE 'brand.%') AND id > $1 ORDER BY id`, [from]);
     assert.deepEqual(log.rows.map((r) => r.action), ['brand.update', 'platform.extra_on', 'platform.extra_off', 'platform.extra_on']);
   });
 

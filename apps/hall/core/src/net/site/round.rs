@@ -14,7 +14,7 @@ use tokio::time::Instant;
 
 use super::live::News;
 use super::{Cloud, Trouble};
-use crate::hall::{Note, PcStatus, Product, Queue, SiteCredit, SiteKey, SiteLicense, SitePrices, SiteStaff, SiteTopup, TopupId, Verdict};
+use crate::hall::{Note, PcStatus, Product, Queue, SiteBrand, SiteCredit, SiteKey, SiteLicense, SitePrices, SiteStaff, SiteTopup, TopupId, Verdict};
 use crate::time::parse_iso;
 
 /// Больше пачек за один обмен не шлём: остальное уйдёт следующим
@@ -276,6 +276,8 @@ impl Round<'_> {
         self.part(done)?;
         let done = self.staff(n.staff_hash).await;
         self.part(done)?;
+        let done = self.brand(n.brand).await;
+        self.part(done)?;
         self.credit().await
     }
 
@@ -332,6 +334,24 @@ impl Round<'_> {
                 h.site_remember(Note::StaffHash, Some(&hash))
             })
             .await
+    }
+
+    /// Фирменный стиль на сайте сменили, подключили или отключили — экраны компьютеров перекрашиваются
+    async fn brand(&self, mark: Option<String>) -> Done {
+        #[derive(Deserialize)]
+        struct Look {
+            mark: String,
+            brand: Option<SiteBrand>,
+        }
+        let Some(mark) = mark else { return Ok(()) };
+        if self.cloud.take(&self.link, |h, _| h.brand_mark()).await? == mark {
+            return Ok(());
+        }
+        if mark.is_empty() {
+            return self.cloud.take(&self.link, |h, _| h.set_brand(None)).await;
+        }
+        let l: Look = self.cloud.get(&self.link, "/brand").await?;
+        self.cloud.take(&self.link, move |h, _| h.set_brand(l.brand.as_ref().map(|b| (l.mark.as_str(), b)))).await
     }
 
     /// Лимиты долга по уровню доверия. Не получилось — действуют прежние, спросим в следующий раз

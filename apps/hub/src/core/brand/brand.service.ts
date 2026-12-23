@@ -7,7 +7,7 @@ import { extrasOf } from '../lib/extras.js';
 import { detectMime } from '../files/files.detect.js';
 import type { PictureKind, SaveBrandInput } from './brand.schema.js';
 import { slugFrom } from './brand.slug.js';
-import { BRAND_BACKDROPS, BRAND_COLORS, type BrandBackdrop, type BrandColor, type BrandSettings, type BrandView } from './brand.types.js';
+import { BRAND_ACCENT, BRAND_BACKDROPS, BRAND_COLORS, type BrandKit, type BrandBackdrop, type BrandColor, type BrandSettings, type BrandView } from './brand.types.js';
 
 /**
  * Лицо бизнеса: одно на все отрасли. Оформление берут страница входа (/b/<имя>), сама программа и страницы для клиентов.
@@ -57,6 +57,23 @@ export async function brandPage(slug: string): Promise<BrandView> {
 export async function brandOf(businessId: number): Promise<BrandView | null> {
   const { rows } = await asSystem(() => query<Row>(`${SELECT} WHERE br.business_id = $1 AND ${PUBLIC}`, [businessId]));
   return rows[0] ? view(rows[0]) : null;
+}
+
+/** Метка вида: сменилась — программе на компьютерах бизнеса пора забрать его заново. Обычный вид — пусто */
+export async function brandMark(businessId: number): Promise<string> {
+  const { rows } = await asSystem(() => query<Row>(`${SELECT} WHERE br.business_id = $1 AND ${PUBLIC}`, [businessId]));
+  return rows[0] ? `${view(rows[0]).color}-${rows[0].logo_hash ?? ''}` : '';
+}
+
+/** Вид целиком. Windows без дополнений WebP не читает — такой логотип не отдаём, останется первая буква названия */
+export async function brandKit(businessId: number): Promise<BrandKit | null> {
+  const { rows } = await asSystem(() =>
+    query<Row & { logo: Buffer | null; logo_mime: string | null }>(`${SELECT.replace('SELECT', 'SELECT br.logo, br.logo_mime,')} WHERE br.business_id = $1 AND ${PUBLIC}`, [businessId]),
+  );
+  const r = rows[0];
+  if (!r) return null;
+  const fits = r.logo && r.logo_hash && (r.logo_mime === 'image/png' || r.logo_mime === 'image/jpeg');
+  return { accent: BRAND_ACCENT[view(r).color], logo: fits ? { hash: r.logo_hash!, data: r.logo!.toString('base64') } : null };
 }
 
 /**

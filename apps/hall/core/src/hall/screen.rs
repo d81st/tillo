@@ -9,6 +9,7 @@ use rusqlite::Connection;
 use serde::Serialize;
 
 use super::bookings::hold;
+use super::brand::look;
 use super::games::{ListedGame, games};
 use super::ids::PcId;
 use super::money::grouped;
@@ -19,7 +20,7 @@ use super::settings::{AppsControl, cleanup, exit_pin, flag};
 use super::{Hall, all, one};
 use crate::billing::{days_label, on_sale};
 use crate::errors::Result;
-use crate::protocol::{CallState, Cleanup, ExitPin, PcState, PriceLine, Reservation, SessionState, Spent};
+use crate::protocol::{BrandLook, CallState, Cleanup, ExitPin, PcState, PriceLine, Reservation, SessionState, Spent};
 
 const MAX_LINES: usize = 8;
 
@@ -57,6 +58,7 @@ fn place(c: &Connection, id: PcId) -> Result<Option<Place>> {
 /// Одинаковое для всех экранов
 struct Common {
     club: String,
+    brand: Option<BrandLook>,
     exit_pin: Option<ExitPin>,
     cleanup: Cleanup,
     screenshots: bool,
@@ -70,6 +72,7 @@ impl Common {
     fn read(c: &Connection) -> Result<Self> {
         Ok(Self {
             club: club_name(c)?,
+            brand: look(c)?,
             exit_pin: exit_pin(c)?,
             cleanup: cleanup(c)?,
             screenshots: flag(c, "screenshots")?.as_deref() == Some("1"),
@@ -167,6 +170,7 @@ impl Hall {
             update: self.release.clone().filter(|r| r.version != pc.version),
             reservation,
             call: pc.call,
+            brand: common.brand.clone(),
             rules_text: common.rules.rules_text.clone(),
             login_idle_sec: common.rules.login_idle_sec,
             monitor_off_min: common.rules.monitor_off_min,

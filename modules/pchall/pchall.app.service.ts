@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { asSystem, changed, config, createOnlineInvoice, type Db, getOnlinePayment, HttpError, normalizePhone, num, onlineConfig, query, withBusinessContext, withTx } from '@hub/kit';
+import { asSystem, brandKit, brandMark, changed, config, createOnlineInvoice, type Db, getOnlinePayment, HttpError, normalizePhone, num, onlineConfig, query, withBusinessContext, withTx } from '@hub/kit';
 import { hash, ONLINE_MS } from './pchall.service.js';
 import { pricesVersion } from './pchall.prices.service.js';
 import { productsHash } from './pchall.bar.service.js';
@@ -121,9 +121,16 @@ export async function siteNews(app: AppRef) {
     pricesVersion: await pricesVersion(),
     productsHash: await productsHash(),
     staffHash: await staffHash(app),
+    // Фирменный стиль для экранов компьютеров; пусто — обычный вид (глава 63)
+    brand: await brandMark(app.businessId),
     // Оплаченные, но ещё не зачисленные онлайн-пополнения: касса спрашивает их список, только когда они есть (глава 36)
     onlineTopupsPaid: await paidOnlineTopupsCount(),
   };
+}
+
+/** Цвет и логотип клуба; brand: null — обычный вид. mark — та же метка, что в siteNews: по ней касса помнит, что вид уже забран */
+export async function appBrand(app: AppRef) {
+  return { mark: await brandMark(app.businessId), brand: await brandKit(app.businessId) };
 }
 
 /* ---------- Онлайн-пополнение баланса гостя ---------- */

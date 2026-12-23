@@ -244,6 +244,18 @@ export function createHallServer(o: HallServerOptions): Server {
     stream.pipe(res);
   };
 
+  /** Логотип клуба для экрана компьютера — тоже по его ключу. В адресе отпечаток: сменили логотип — это другой адрес */
+  const pcLogo = (req: IncomingMessage, res: ServerResponse, url: URL): void => {
+    const fail = (status: number, message: string) => {
+      res.writeHead(status, { 'Content-Type': 'application/json; charset=utf-8' }).end(JSON.stringify({ error: message }));
+    };
+    const key = String(req.headers['x-pc-key'] ?? '');
+    if (req.method !== 'GET' || key.length < 20 || !hall.pcByKey(key)) return fail(401, 'Нет доступа');
+    const bytes = hall.brandLogo(decodePath(url.pathname.slice('/api/pc-logo/'.length)));
+    if (!bytes) return fail(404, 'Такого логотипа нет');
+    res.writeHead(200, { 'Content-Type': 'application/octet-stream', 'Content-Length': String(bytes.length) }).end(bytes);
+  };
+
   /* ---------- Вход и первая настройка ---------- */
 
   route('GET', '/api/status', 'public', () => ({ setup: staff.isEmpty(), club: hall.clubName, ...(o.demo ? { demo: o.demo } : {}) }));
@@ -852,6 +864,7 @@ export function createHallServer(o: HallServerOptions): Server {
       return;
     }
     if (url.pathname.startsWith('/api/pc-update/')) pcUpdate(req, res, url);
+    else if (url.pathname.startsWith('/api/pc-logo/')) pcLogo(req, res, url);
     else if (url.pathname.startsWith('/api/')) void api(req, res, url);
     else if (req.method === 'GET') file(req, res, url.pathname);
     else res.writeHead(405).end();

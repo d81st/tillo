@@ -201,6 +201,23 @@
           "array"
         ]
       },
+      "brand": {
+        "types": [
+          "object"
+        ],
+        "fields": {
+          "accent": {
+            "types": [
+              "string"
+            ]
+          },
+          "logo": {
+            "types": [
+              "string"
+            ]
+          }
+        }
+      },
       "call": {
         "types": [
           "string"

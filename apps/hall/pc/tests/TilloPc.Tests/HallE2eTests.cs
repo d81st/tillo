@@ -43,6 +43,7 @@ public sealed class HallE2eTests : IAsyncLifetime
       UseShellExecute = false,
     };
     psi.Environment["PLAY_EMPTY"] = "1";
+    psi.Environment["PLAY_BRAND"] = "#a974ff";
     if (exe is not null)
     {
       _home = Directory.CreateTempSubdirectory("tillo-e2e-").FullName;
@@ -102,6 +103,19 @@ public sealed class HallE2eTests : IAsyncLifetime
     Assert.Equal(ScreenMode.Free, v.Mode);
     Assert.Equal("ПК 1", v.PcName);
     Assert.Equal("Arena e2e", v.Club);
+
+    // Фирменный стиль: цвет — в состоянии, логотип — файлом с кассы по ключу и отпечатку (живой зал есть только у кассы на Node.js)
+    if (_home is null)
+    {
+      Assert.Equal("#a974ff", v.Brand?.Accent);
+      var dir = Directory.CreateTempSubdirectory("tillo-logo-").FullName;
+      var logo = await new BrandLogo(dir, agent.OpenLogo).Get(v.Brand!.Logo, TestContext.Current.CancellationToken);
+      Assert.Equal(await File.ReadAllBytesAsync(Path.Combine(FindHallDir()!, "pc", "scripts", "club-logo.png"), TestContext.Current.CancellationToken), logo);
+      // Второй раз — с диска, касса не нужна
+      Assert.NotNull(await new BrandLogo(dir, (_, _) => throw new HttpRequestException()).Get(v.Brand.Logo, TestContext.Current.CancellationToken));
+      await Assert.ThrowsAsync<HttpRequestException>(() => agent.OpenLogo(new string('0', 16), TestContext.Current.CancellationToken));
+      Directory.Delete(dir, recursive: true);
+    }
 
     // Железо и показания доходят до кассы; вынули планку памяти — касса это видит
     agent.Hardware = new PcHardware("i5-12400F", "RTX 3060", 16384, [new DiskInfo("SSD", 1000)]);
