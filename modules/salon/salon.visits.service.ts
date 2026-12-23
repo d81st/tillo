@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assertPerm, audit, type AuthUser, changed, config, type Db, earnPoints, HttpError, pool, redeemPoints, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import { assertPerm, assertShiftNotClosed, audit, type AuthUser, changed, config, type Db, earnPoints, HttpError, num, pool, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, resolveCustomer, restoreVisitStock, setReason, settle, undoVisitLoyalty, withTx } from '@hub/kit';
 import { takeVisitMaterials } from './salon.materials.js';
 import { calcBarTotal, discountFromPercent } from '@modules/club/sessions/index.js';
 import { outsideSchedule } from './salon.slots.js';
@@ -292,6 +292,61 @@ export async function closeVisit(id: number, b: z.infer<typeof closeSchema>, use
     return { total, commission, paymentMethod: label, debtAmount: r.debtAmount, passAmount: pass?.amount ?? 0, giftAmount: gift?.amount ?? 0, pointsUsed, pointsEarned };
   });
   return ({ ...(await one(pool, id)), ...result });
+}
+
+/**
+ * Отменить оплату визита (ошиблись суммой, способом или клиент недоволен): деньги, долг, баллы, абонемент, сертификат и материалы —
+ * обратно, а визит снова ждёт оплаты. Дальше — оплатить как надо или отменить совсем. Только пока открыта смена, в которой заплатили.
+ */
+export async function unpayVisit(id: number, reason: string, user: AuthUser) {
+  const refunded = await withTx(async (client) => {
+    const v = await lockVisit(client, id);
+    if (v.status !== 'done') throw new HttpError(409, 'Визит не оплачен — отменять нечего', 'NOT_PAID');
+    const { rows } = await client.query<{ shift_id: number | null; total_due: string; salon_pass_id: number | null; gift_card_id: number | null; gift_amount: string }>(
+      'SELECT shift_id, total_due, salon_pass_id, gift_card_id, gift_amount FROM visits WHERE id = $1',
+      [id],
+    );
+    const paid = rows[0];
+    const late = 'Смена с этой оплатой уже сдана — её деньги не меняются. Деньги клиенту верните из кассы расходом с пояснением';
+    await assertShiftNotClosed(client, paid.shift_id, late);
+    await setReason(client, `Оплата визита #${id} отменена: ${reason}`);
+    const debts = await client.query<{ id: number }>(`SELECT id FROM debts WHERE ref_type = 'visit' AND ref_id = $1 AND voided_at IS NULL ORDER BY id FOR UPDATE`, [id]);
+    // Долг за визит успели вернуть — вернутся и эти деньги
+    const back = await client.query<{ id: number; amount: string; method: string; shift_id: number | null; debt_id: number | null }>(
+      `UPDATE payments SET voided_at = now()
+       WHERE voided_at IS NULL AND ((ref_type = 'visit' AND ref_id = $1) OR debt_id = ANY($2::int[]))
+       RETURNING id, amount, method, shift_id, debt_id`,
+      [id, debts.rows.map((d) => d.id)],
+    );
+    for (const p of back.rows) {
+      await assertShiftNotClosed(client, p.shift_id, late);
+      if (p.debt_id) await queueDebtPaymentVoid(client, { paymentId: p.id, amount: num(p.amount), method: p.method, userId: user.id });
+      else await queueRefund(client, { ref: { type: 'visit', id }, amount: num(p.amount), method: p.method, userId: user.id, title: `Оплата визита #${id} отменена` });
+    }
+    await client.query(`UPDATE debts SET voided_at = now() WHERE id = ANY($1::int[])`, [debts.rows.map((d) => d.id)]);
+    if (paid.salon_pass_id) await client.query('UPDATE customer_salon_passes SET visits_left = visits_left + 1 WHERE id = $1', [paid.salon_pass_id]);
+    if (paid.gift_card_id) await client.query('UPDATE salon_gift_cards SET balance = balance + $2 WHERE id = $1', [paid.gift_card_id, paid.gift_amount]);
+    await undoVisitLoyalty(client, id, user.id);
+    await restoreVisitStock(client, id, user.id);
+    // Товары остаются в счёте визита неоплаченными
+    await client.query(`UPDATE sales SET payment_method = NULL WHERE ref_type = 'visit' AND ref_id = $1 AND deleted_at IS NULL`, [id]);
+    changed('sales');
+    await client.query('UPDATE visit_items SET commission_amount = 0, materials_cost = 0 WHERE visit_id = $1', [id]);
+    await client.query(
+      `UPDATE visits SET status = 'finished', materials_cost = 0, services_amount = 0, products_amount = 0, discount_amount = 0, discount_reason = '',
+              total_due = NULL, debt_amount = 0, payment_method = NULL, commission_amount = 0, shift_id = NULL, closed_by = NULL,
+              salon_pass_id = NULL, pass_amount = 0, gift_card_id = NULL, gift_amount = 0, updated_at = now()
+       WHERE id = $1`,
+      [id],
+    );
+    changed('payroll');
+    const money = (m: string) => back.rows.filter((p) => p.method === m).reduce((s, p) => s + num(p.amount), 0);
+    const out = { cash: money('cash'), card: money('card') };
+    await audit(client, user.id, 'visit.unpay', 'visit', id, { total: num(paid.total_due) }, out, reason);
+    return out;
+  });
+  /** refunded — сколько вернуть клиенту: наличными из кассы и на карту */
+  return { ...(await one(pool, id)), refunded };
 }
 
 export async function cancelVisit(id: number, b: z.infer<typeof cancelVisitSchema>, user: AuthUser) {

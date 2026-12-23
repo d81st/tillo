@@ -6,7 +6,7 @@ import LoyaltyBlock from '../../loyalty/components/LoyaltyBlock.solid';
 import { loyaltyBody } from '../../loyalty/loyalty.model';
 import type { LoyaltyChoice } from '../../loyalty/loyalty.types';
 import PaymentPicker from '../../payments/components/PaymentPicker.solid';
-import { buildFixedSettlement, choiceError, initialChoice, type PaymentChoice } from '../../payments/payments.choice';
+import { buildFixedSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '../../payments/payments.choice';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
@@ -69,8 +69,9 @@ export default function CheckoutSheet(props: { cart: BarCart; onClose: () => voi
             loyalty: loyaltyBody(loyalty().customerId ? { customerId: loyalty().customerId!, redeem: redeem() } : null),
           }
         : { items, ref: { type: h!.type, id: h!.id } };
+    const lent = h ? 0 : debtPart(choice(), payTotal());
     const r = await run(() => rpc.sales.create(body), {
-      success: h ? h.done : `Продажа ${formatUZS(payTotal())} записана${redeem() ? `, баллами ${formatUZS(redeem())}` : ''}`,
+      success: h ? h.done : `Продажа ${formatUZS(payTotal())} записана${lent > 0 ? `, в долг — ${formatUZS(lent)}` : ''}${redeem() ? `, баллами ${formatUZS(redeem())}` : ''}`,
       onError: form.handle,
     });
     if (r) {

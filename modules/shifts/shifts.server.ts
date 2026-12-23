@@ -1,6 +1,6 @@
 import { can, fn, seesShiftMoney } from '@hub/kit';
 import { cashMovementSchema, closeShiftSchema, confirmShiftSchema, listShiftsSchema, openShiftSchema, shiftIdSchema } from './shifts.schema.js';
-import { addCashMovement, closeShift, confirmShift, currentShift, getShift, handoverInfo, listShifts, openShift } from './shifts.service.js';
+import { addCashMovement, closeShift, confirmShift, currentShift, getShift, handoverInfo, listShifts, openShift, waitingShifts } from './shifts.service.js';
 import type { ShiftSummary } from './shifts.types.js';
 
 /**
@@ -11,8 +11,11 @@ import type { ShiftSummary } from './shifts.types.js';
 const shifts = fn.meta({ module: 'shifts', live: ['shifts'] });
 
 export const shiftsFns = {
-  /** Что нужно знать, принимая смену: записка прошлой смены и чек-листы. Видит любой сотрудник клуба */
-  handover: shifts.route({ method: 'GET' }).handler(() => handoverInfo()),
+  /** Что нужно знать, принимая смену: записка прошлой смены и чек-листы. Видит любой сотрудник; сколько оставили в кассе — кто открывает смену */
+  handover: shifts.route({ method: 'GET' }).handler(({ context }) => handoverInfo(can(context.user, 'shift.open') || can(context.user, 'shift.confirm'))),
+
+  /** Сданные смены, которые ждут подтверждения этим сотрудником, — с недостачей в деньгах и товаре */
+  waiting: shifts.meta({ perms: ['shift.confirm'] }).route({ method: 'GET' }).handler(({ context }) => waitingShifts(context.user)),
 
   /**
    * Текущая смена (или null) с живой сводкой. Без кассовых прав — только что смена открыта и кем: суммы кассы мастеру

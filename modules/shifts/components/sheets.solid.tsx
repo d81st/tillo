@@ -15,6 +15,7 @@ import { Alert, Card, CardTitle, Input, Textarea } from '@/solid/components/ui/p
 import { Badge, Button, ErrorState, Field, Money, MoneyInput, NumberStepper, Segmented, Sheet, SheetActions, Skeleton, cartLine, itemSub, itemTitle, kvGrid, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '@/solid/shared/ui';
 import { createCashLines } from '@/core/reports/reports.lines.solid';
 import type { BarRevisionRow, ShiftListRow, ShiftSummary } from '../shifts.types';
+import { RECOUNT_LIMIT } from '../shifts.recount';
 import { HANDOVER_TOPICS } from './OpenShiftSheet.solid';
 import { Checklist, HandoverNote } from './ShiftHandover.solid';
 import { rpc } from '@/shared/rpc';
@@ -130,7 +131,9 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
   // Модуль может запретить сдачу: идут сессии — сначала закрыть их
   const block = () => screens().map((x) => x.shift?.closeBlock?.(s())).find(Boolean) ?? null;
   // Ревизия бара: пересчитать, сколько каждого товара осталось на баре
-  const barItems = () => (hasModule('bar') ? (s().barExpected ?? []) : []);
+  const goods = () => (hasModule('bar') ? (s().barExpected ?? []) : []);
+  // Магазин с сотнями товаров при сдаче не пересчитывают — для него «Ревизия»
+  const barItems = () => (goods().length <= RECOUNT_LIMIT ? goods() : []);
   const [counts, setCounts] = createStore<Record<number, string>>({});
   // На вес — в поле килограммы строкой, в расчётах граммы
   const factOf = (b: { byWeight?: boolean }, v: string) => (b.byWeight ? (parseKg(v) ?? 0) : Number(v));
@@ -143,7 +146,7 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
   ]);
   async function submit() {
     if (!form.valid()) return;
-    const barCount = barItems().map((b) => ({ productId: b.productId, actual: factOf(b, counts[b.productId]) }));
+    const barCount = barItems().length ? barItems().map((b) => ({ productId: b.productId, actual: factOf(b, counts[b.productId]) })) : undefined;
     const r = await run(() => rpc.shifts.close({ cashActual: cash() ?? 0, note: note().trim(), handoverNote: handoverNote().trim(), checklist: done(), barCount }), {
       success: 'Смена сдана',
       onError: form.handle,
@@ -274,9 +277,19 @@ export function CloseShiftSheet(props: { s: ShiftSummary; onClose: () => void; o
           </div>
         </Field>
       </Show>
+      <Show when={goods().length > RECOUNT_LIMIT}>
+        <div class="flex flex-wrap items-center justify-between gap-2 text-[14px] text-muted-foreground">
+          <span class="min-w-0 flex-1">
+            Товаров {goods().length} — при сдаче смены их не пересчитывают. Сверить можно по частям, в любой день.
+          </span>
+          <Button tone="secondary" size="sm" icon="check" onClick={() => navigate('/stock-count')}>
+            Ревизия
+          </Button>
+        </div>
+      </Show>
       <Checklist title="Перед сдачей смены" items={handover.data()?.checklistClose ?? []} done={done()} onChange={setDone} />
-      <Field label="Записка следующей смене" hint="Её увидит кассир, который откроет следующую смену: сломанный джойстик, кто обещал вернуться, что докупить">
-        <Textarea value={handoverNote()} maxLength={1000} rows={3} onInput={(e) => setHandoverNote(e.currentTarget.value)} placeholder="Например: PS 3 — джойстик заедает. Азиз вернётся в 20:00 за сдачей." />
+      <Field label="Записка следующей смене" hint="Её увидит кассир, который откроет следующую смену: что сломалось, кто обещал вернуться, что докупить">
+        <Textarea value={handoverNote()} maxLength={1000} rows={3} onInput={(e) => setHandoverNote(e.currentTarget.value)} placeholder="Например: терминал отключается. Азиз вернётся в 20:00 за сдачей." />
       </Field>
       <Field label="Комментарий для владельца">
         <Input type="text" value={note()} maxLength={500} onInput={(e) => setNote(e.currentTarget.value)} placeholder="Необязательно" />

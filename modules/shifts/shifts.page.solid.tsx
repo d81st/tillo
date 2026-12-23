@@ -131,6 +131,10 @@ export default function ShiftPage() {
                   <dl class={kvGrid}>
                     {kv('Открыта', `${formatDateTime(r.openedAt)} · ${r.openedBy ?? '—'}`)}
                     {kv('Закрыта', `${formatDateTime(r.closedAt)} · ${r.closedBy ?? '—'}`)}
+                    {kv('Наличных на начало', formatUZS(r.cashStart))}
+                    <Show when={r.cashLeft !== null && r.cashLeft !== r.cashStart}>
+                      {kv('Прошлая смена оставила', `${formatUZS(r.cashLeft!)} — между сменами ${r.cashLeft! > r.cashStart ? 'взяли' : 'добавили'} ${formatUZS(Math.abs(r.cashLeft! - r.cashStart))}`)}
+                    </Show>
                     {kv('Наличных по программе', formatUZS(r.cashExpected))}
                     {kv('Наличных по факту', r.cashActual === null ? '—' : formatUZS(r.cashActual))}
                     {kv('Карта', formatUZS(r.cardExpected))}

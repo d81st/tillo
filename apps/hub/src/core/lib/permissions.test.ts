@@ -72,7 +72,8 @@ const PRESETS: Record<string, string[]> = {
     "tournaments.manage",
     "visits.manage",
     "visits.own",
-    "visits.pay"
+    "visits.pay",
+    "visits.void"
   ],
   "operator": [
     "bar.sell",
@@ -130,7 +131,8 @@ const PERM_MODULE_BEFORE: Record<string, string> = {
   "tournaments.manage": "stations",
   "visits.manage": "salon",
   "visits.own": "salon",
-  "visits.pay": "salon"
+  "visits.pay": "salon",
+  "visits.void": "salon"
 };
 
 test('пресеты ролей — как до перехода на модули', () => {

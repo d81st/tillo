@@ -148,6 +148,16 @@ export async function adjustPoints(db: Db, a: { customerId: number; delta: numbe
   return balance + a.delta;
 }
 
+/** Оплату визита отменили: всё, что по нему начислено и списано, — обратно. Оплатят и отменят снова — считается только остаток */
+export async function undoVisitLoyalty(db: Db, visitId: number, userId: number): Promise<void> {
+  const { rows } = await db.query<{ customer_id: number; delta: string }>('SELECT customer_id, SUM(delta)::bigint AS delta FROM loyalty_entries WHERE visit_id = $1 GROUP BY customer_id', [visitId]);
+  for (const r of rows) {
+    const back = -num(r.delta);
+    const delta = back < 0 ? -Math.min(-back, await loyaltyBalance(db, r.customer_id, true)) : back;
+    if (delta) await move(db, r.customer_id, delta, 'adjust', `Оплата визита #${visitId} отменена`, { visitId }, userId);
+  }
+}
+
 /**
  * Чек удалили — баллы по нему откатываются: списанные возвращаются клиенту, начисленные снимаются.
  * Если клиент начисленное уже потратил, снимаем сколько есть — баланс не уходит в минус.

@@ -188,6 +188,21 @@ export async function lockIngredients(db: Db, ids: number[]): Promise<Map<number
   return new Map(rows.map((r) => [r.id, { ingredientId: r.id, name: r.name, byWeight: r.by_weight, costPrice: r.cost_price }]));
 }
 
+/** Оплату визита отменили — материалы услуг обратно на склад: при новой оплате они спишутся снова */
+export async function restoreVisitStock(db: Db, visitId: number, userId: number): Promise<void> {
+  const { rows } = await db.query<{ product_id: number; qty: number; unit_cost: number | null }>(
+    `SELECT product_id, -SUM(qty_delta)::int AS qty, MAX(unit_cost) AS unit_cost FROM stock_moves WHERE visit_id = $1 GROUP BY product_id ORDER BY product_id`,
+    [visitId],
+  );
+  for (const r of rows) {
+    if (r.qty <= 0) continue;
+    changed('products');
+    await db.query('UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2', [r.qty, r.product_id]);
+    await restoreBatches(db, r.product_id, r.qty, 'bar');
+    await db.query(`INSERT INTO stock_moves (product_id, qty_delta, kind, visit_id, unit_cost, created_by) VALUES ($1, $2, 'sale_cancel', $3, $4, $5)`, [r.product_id, r.qty, visitId, r.unit_cost, userId]);
+  }
+}
+
 /** Удалили чек — вернуть на склад всё, что он списал (и товары, и продукты техкарт) */
 export async function restoreSaleStock(db: Db, saleId: number, userId: number): Promise<void> {
   const { rows } = await db.query<{ product_id: number; qty: number; unit_cost: number | null }>(

@@ -5,7 +5,7 @@ import AddItemsSheet from '@/core/bar/components/AddItemsSheet.solid';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, Field, Menu, Sheet, SheetActions, TotalDue, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, type MenuItem } from '@/solid/shared/ui';
+import { Badge, Button, Field, Menu, Sheet, SheetActions, TotalDue, lineLabel, lineRow, lineStack, lineValue, useAction, useConfirm, useToast, type MenuItem } from '@/solid/shared/ui';
 import { OPEN_STATUSES, VISIT_STATUS } from '../salon.status';
 import type { SalonMaster, SalonService, Visit } from '../salon.types';
 import ClientHistory from './ClientHistory.solid';
@@ -22,6 +22,7 @@ export default function VisitSheet(props: { visit: Visit; masters: SalonMaster[]
   const { user, can, hasModule } = useAuth();
   const { run, pending } = useAction();
   const confirm = useConfirm();
+  const toast = useToast();
   const q = createLiveQuery({ fetch: () => rpc.salon.visits.get({ id: props.visit.id }), topics: ['salon'], key: 'id' });
   q.setData(props.visit);
   const v = () => q.data() ?? props.visit;
@@ -62,6 +63,29 @@ export default function VisitSheet(props: { visit: Visit; masters: SalonMaster[]
   const menu = (): MenuItem[] => {
     const items: MenuItem[] = [];
     if (canEdit() && v().status === 'booked') items.push({ label: 'Не пришёл', icon: 'close', onClick: () => void call((id) => rpc.salon.visits.cancel({ id, noShow: true }), 'Отмечено: не пришёл') });
+    if (v().status === 'done' && can('visits.void'))
+      items.push({
+        label: 'Отменить оплату',
+        icon: 'undo',
+        danger: true,
+        onClick: async () => {
+          const c = await confirm({
+            title: 'Отменить оплату визита?',
+            message: 'Деньги вернутся клиенту, визит снова будет ждать оплаты: примите её как надо или отмените визит.',
+            confirmText: 'Отменить оплату',
+            danger: true,
+            reason: { label: 'Причина', required: true },
+          });
+          if (!c.ok) return;
+          const r = await run(() => rpc.salon.visits.unpay({ id: v().id, reason: c.reason ?? '' }));
+          if (!r) return;
+          const { refunded, ...visit } = r;
+          q.setData(visit);
+          props.onChanged();
+          const back = [refunded.cash ? `${formatUZS(refunded.cash)} наличными` : '', refunded.card ? `${formatUZS(refunded.card)} на карту` : ''].filter(Boolean).join(' и ');
+          toast.success(`Оплата отменена, визит ждёт оплаты.${back ? ` Верните клиенту ${back}` : ''}`);
+        },
+      });
     if (canEdit())
       items.push({
         label: 'Отменить',

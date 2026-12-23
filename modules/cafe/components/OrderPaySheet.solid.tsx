@@ -5,7 +5,7 @@ import LoyaltyBlock from '@/core/loyalty/components/LoyaltyBlock.solid';
 import { loyaltyBody } from '@/core/loyalty/loyalty.model';
 import type { LoyaltyChoice } from '@/core/loyalty/loyalty.types';
 import PaymentPicker from '@/core/payments/components/PaymentPicker.solid';
-import { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '@/core/payments/payments.choice';
+import { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice, paidText } from '@/core/payments/payments.choice';
 import { useAuth } from '@/solid/shared/auth';
 import { Icon } from '@/solid/shared/icons.solid';
 import { Card, Input } from '@/solid/components/ui/parts.solid';
@@ -58,6 +58,7 @@ export default function OrderPaySheet(props: { order: CafeOrder; servicePct?: nu
 
   async function submit() {
     const t = total();
+    const lent = debt();
     const { settlement, payRest } = t > 0 ? buildSettlement(choice(), t) : { settlement: { payments: [] }, payRest: undefined };
     const d = discount();
     const body = {
@@ -68,7 +69,7 @@ export default function OrderPaySheet(props: { order: CafeOrder; servicePct?: nu
       loyalty: loyaltyBody(loyalty().customerId ? { customerId: loyalty().customerId!, redeem: redeem() } : null),
     };
     const r = await run(() => rpc.cafe.orders.pay({ ...body, id: props.order.id }), {
-      success: tip() ? `Оплата ${formatUZS(t)} и чаевые ${formatUZS(tip()!)} приняты` : `Оплата ${formatUZS(t)} принята`,
+      success: `${paidText(t, lent)}${tip() ? `, чаевые ${formatUZS(tip()!)}` : ''}`,
       onError: form.handle,
     });
     if (r) props.onDone();
@@ -82,7 +83,7 @@ export default function OrderPaySheet(props: { order: CafeOrder; servicePct?: nu
       footer={
         <SheetActions
           onCancel={props.onClose}
-          primaryText={debt() > 0 && debt() === total() ? `В долг ${formatUZS(debt())}` : `Принять ${formatUZS(total())}`}
+          primaryText={debt() > 0 && debt() === total() ? `В долг ${formatUZS(debt())}` : `Принять ${formatUZS(total() - debt())}`}
           tone={debt() > 0 && debt() === total() ? 'warning' : 'success'}
           onPrimary={submit}
           loading={pending()}

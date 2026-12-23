@@ -174,7 +174,7 @@ export default function HotelPage() {
                     </Show>
                     <Show when={can('hotel.manage') && r.status !== 'occupied' && r.status !== 'closed'}>
                       <Button size="sm" icon="plus" onClick={() => setStayRoom(r)}>
-                        {live() ? 'Бронь' : 'Заселить'}
+                        {live() || r.status !== 'free' ? 'Бронь' : 'Заселить'}
                       </Button>
                     </Show>
                     <Show when={live()?.status === 'in_house' && hasModule('bar') && can('hotel.manage')}>

@@ -67,7 +67,7 @@ function SellSheet(props: { onClose: () => void; onDone: () => void }) {
       </Show>
       <CustomerPicker value={customer()} onChange={setCustomer} required error={form.of('customerName', 'customerId')} />
       <Show when={plan() && price() > 0}>
-        <PaymentPicker total={price()} value={choice()} onChange={setChoice} canDebt={false} />
+        <PaymentPicker total={price()} value={choice()} onChange={setChoice} />
       </Show>
       <Show when={payErr() || form.of('payments', 'debt')}>
         <div class="text-[13px] text-destructive">{payErr() ?? form.of('payments', 'debt')}</div>

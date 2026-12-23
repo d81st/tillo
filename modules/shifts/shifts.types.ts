@@ -65,6 +65,8 @@ export interface ShiftListRow extends PartFields {
   closedBy: string | null;
   openedById: number | null;
   closedById: number | null;
+  /** Сколько наличных оставила прошлая смена (null — первая) */
+  cashLeft: number | null;
   confirmedBy: string | null;
   confirmedAt: Date | null;
   cashStart: number;
@@ -85,6 +87,17 @@ export interface ShiftListRow extends PartFields {
 /** Что нужно знать, принимая смену: записка прошлой смены и чек-листы клуба */
 export interface Handover {
   note: { shiftId: number; text: string; by: string | null; closedAt: Date | null } | null;
+  /** Наличные, которые оставила прошлая смена; null — смен ещё не было или открывает не этот сотрудник */
+  cashLeft: number | null;
   checklistOpen: string[];
   checklistClose: string[];
+}
+
+/** Сданная смена, которую пора проверить: недостача в кассе — минус в discrepancy, в товаре — плюс в barShortage */
+export interface WaitingShift {
+  id: number;
+  closedAt: Date;
+  closedBy: string | null;
+  discrepancy: number;
+  barShortage: number;
 }

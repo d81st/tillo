@@ -9,7 +9,7 @@ import { requireOpenShift } from '../lib/shift.js';
 import { audit } from '../lib/audit.js';
 import { qtyText } from '../products/index.js';
 import { createReturnSchema } from './sales.returns.schema.js';
-import { saleExtra, saleHolder, saleHolders } from './sales.holders.js';
+import { saleCooked, saleExtra, saleHolder, saleHolders } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { saleKeeper } from './sales.holders.js';
 import { changed } from '../live/index.js';
@@ -52,6 +52,13 @@ async function extraOf(db: { query: typeof query }, saleId: number): Promise<{ t
   const { rows } = await db.query<{ n: string }>(`SELECT ${EXTRA_BACK} AS n`, [saleId]);
   return { ...e, refunded: num(rows[0].n) };
 }
+
+/**
+ * Можно ли вернуть позицию на полку. Блюдо по техкарте или приготовленное на заказ — нет: продукты уже потрачены, и их себестоимость
+ * из отчёта не уходит. Кола из того же заказа (её остаток ведут) — можно.
+ */
+const SHELF = `(NOT EXISTS (SELECT 1 FROM product_recipe_items x WHERE x.product_id = si.product_id)
+  AND (NOT $2::boolean OR COALESCE((SELECT p.track_stock FROM products p WHERE p.id = si.product_id), FALSE)))`;
 
 export async function returnableSales(q: string) {
   const params: unknown[] = [RETURN_DAYS, saleHolders().map((h) => h.type)];
@@ -97,10 +104,10 @@ export async function returnInfo(id: number) {
   ).rows[0];
   if (!s) throw new HttpError(404, 'Чек не найден');
   const items = await query(
-    `SELECT si.id, si.product_id, si.product_name, si.qty, si.qty_unit, si.amount, si.returned_qty,
+    `SELECT si.id, si.product_id, si.product_name, si.qty, si.qty_unit, si.amount, si.returned_qty, ${SHELF} AS shelf,
             COALESCE((SELECT SUM(ri.amount) FROM sale_return_items ri WHERE ri.sale_item_id = si.id), 0) AS refunded
      FROM sale_items si WHERE si.sale_id = $1 ORDER BY si.id`,
-    [id],
+    [id, await saleCooked(pool, id)],
   );
   const returns = await query(
     `SELECT r.id, r.created_at, r.total, r.method, r.reason, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
@@ -129,6 +136,8 @@ export async function returnInfo(id: number) {
       amount: num(r.amount),
       returnedQty: r.returned_qty,
       refunded: num(r.refunded),
+      /** Товар можно вернуть на полку; блюдо — нет */
+      shelf: r.shelf as boolean,
     })),
     returns: returns.rows.map((r) => ({ id: r.id, createdAt: r.created_at, total: num(r.total), method: r.method, reason: r.reason, by: r.by })),
   });
@@ -150,11 +159,11 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
     const blocker = await returnBlocker(client, s);
     if (blocker) throw new HttpError(400, blocker, 'NOT_RETURNABLE');
 
-    const rows = await client.query<{ id: number; product_id: number; product_name: string; qty: number; qty_unit: number; amount: string; unit_cost: number; returned_qty: number; refunded: string }>(
-      `SELECT si.id, si.product_id, si.product_name, si.qty, si.qty_unit, si.amount, si.unit_cost, si.returned_qty,
+    const rows = await client.query<{ id: number; product_id: number; product_name: string; qty: number; qty_unit: number; amount: string; unit_cost: number; returned_qty: number; refunded: string; shelf: boolean }>(
+      `SELECT si.id, si.product_id, si.product_name, si.qty, si.qty_unit, si.amount, si.unit_cost, si.returned_qty, ${SHELF} AS shelf,
               COALESCE((SELECT SUM(ri.amount) FROM sale_return_items ri WHERE ri.sale_item_id = si.id), 0) AS refunded
        FROM sale_items si WHERE si.sale_id = $1 FOR UPDATE OF si`,
-      [id],
+      [id, await saleCooked(client, id)],
     );
     const byId = new Map(rows.rows.map((r) => [r.id, r]));
     let goods = 0;
@@ -171,8 +180,9 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
       // Считаем нарастающим итогом: частичные возвраты в сумме дают ровно цену позиции, как бы её ни делили
       const amount = Math.round((num(it.amount) * (it.returned_qty + i.qty)) / it.qty) - num(it.refunded);
       goods += amount;
-      if (i.restock) cost += Math.round((it.unit_cost * i.qty) / it.qty_unit);
-      lines.push({ it, qty: i.qty, amount, restock: i.restock });
+      const restock = i.restock && it.shelf;
+      if (restock) cost += Math.round((it.unit_cost * i.qty) / it.qty_unit);
+      lines.push({ it, qty: i.qty, amount, restock });
     }
 
     // Обслуживание — в той же доле, что и блюда, и тоже нарастающим итогом: вернули всё — вернётся весь чек

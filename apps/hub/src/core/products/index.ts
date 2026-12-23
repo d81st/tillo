@@ -12,6 +12,7 @@ export {
   lockIngredients,
   recipeCost,
   restoreSaleStock,
+  restoreVisitStock,
   takeIngredients,
   takeStock,
   type RecipeLine,

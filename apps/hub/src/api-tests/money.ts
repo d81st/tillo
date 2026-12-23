@@ -303,6 +303,94 @@ export default function moneyTests() {
     assert.deepEqual(await charges(), [[last, 300_000], [old, 300_000]]);
   });
 
+  test(885, 'деньги: оплату визита отменили — всё вернулось, визит ждёт оплаты; оплатили заново — всё списалось один раз', async () => {
+    const t = await newBusiness(['bar', 'shifts', 'debts', 'salon'], 'salon');
+    await t.owner.loyalty.saveSettings({ on: true, earnPct: 5, maxRedeemPct: 50 });
+    const master = (await t.owner.users.list()).users.find((u) => u.role === 'operator')!.id;
+    await pool.query('UPDATE users SET is_master = TRUE, commission_pct = 40 WHERE id = $1', [master]);
+    const [paint, shampoo] = [await cola(t), (await t.owner.products.save({ name: 'Шампунь', price: 30_000, category: '', costPrice: 10_000, stockQty: 10, trackStock: true })).id];
+    const service = (await t.owner.salon.services.save({ name: 'Окраска', price: 100_000, durationMin: 60 })).id;
+    await t.owner.salon.services.saveMaterials({ id: service, items: [{ ingredientId: paint, qty: 2 }] });
+    await t.a.shifts.open({ cashStart: 0 });
+    const g = await guest(t);
+    const v = await t.admin.salon.visits.create({ kind: 'queue', masterId: master, customer: { customerId: g }, serviceIds: [service] });
+    await t.admin.salon.visits.start({ id: v.id, masterId: master });
+    await t.a.sales.create({ items: [{ productId: shampoo, qty: 1 }], ref: { type: 'visit', id: v.id } });
+    const state = async () => ({
+      ...(await till(t)),
+      points: (await t.owner.loyalty.customer({ id: g })).balance,
+      debt: (await t.owner.debts.ledger({ id: g })).remaining,
+      paint: (await t.owner.products.list()).find((p) => p.id === paint)!.stockQty,
+      commission: (await t.owner.payroll.list({})).rows.find((r) => r.userId === master)!.commission,
+    });
+    const before = await state();
+    const pay = (cash: number) => t.a.salon.visits.close({ id: v.id, settlement: { payments: [{ method: 'cash', amount: cash }], ...(cash < 130_000 ? { debt: { customerId: g } } : {}) } });
+    await pay(100_000);
+    await t.a.debts.pay({ id: g, amount: 10_000, method: 'card' });
+    assert.deepEqual(await state(), { cash: 100_000, card: 10_000, revenue: 130_000, points: 5_000, debt: 20_000, paint: 498, commission: 40_000 });
+
+    // Причина обязательна; дважды не отменить
+    await assert.rejects(t.a.salon.visits.unpay({ id: v.id, reason: '' }), rpcFails(400));
+    assert.equal((await t.admin.salon.visits.unpay({ id: v.id, reason: 'не та сумма' })).status, 'finished');
+    assert.deepEqual(await state(), before);
+    assert.equal(await fail(t.admin.salon.visits.unpay({ id: v.id, reason: 'ещё раз' })), '409 NOT_PAID');
+
+    await pay(130_000);
+    assert.deepEqual(await state(), { cash: 130_000, card: 0, revenue: 130_000, points: 6_500, debt: 0, paint: 498, commission: 40_000 });
+    await t.admin.salon.visits.unpay({ id: v.id, reason: 'проверка' });
+    await pay(130_000);
+    assert.deepEqual(await state(), { cash: 130_000, card: 0, revenue: 130_000, points: 6_500, debt: 0, paint: 498, commission: 40_000 });
+
+    // Смену сдали — её деньги не меняются
+    await t.a.shifts.close({ cashActual: 130_000, barCount: (await t.owner.products.list()).map((p) => ({ productId: p.id, actual: p.stockQty })) });
+    assert.match(await t.admin.salon.visits.unpay({ id: v.id, reason: 'поздно' }).then(() => '', (e: RpcFailure) => e.message), /уже сдана/);
+  });
+
+  test(886, 'смена: сданная с недостачей видна владельцу, прошлая касса — следующему кассиру, сотни товаров смену не держат', async () => {
+    const t = await newBusiness(['bar', 'shifts', 'debts'], 'shop');
+    const tea = await cola(t);
+    const { id: first } = await t.a.shifts.open({ cashStart: 0 });
+    assert.equal((await t.a.shifts.handover()).cashLeft, null);
+    await t.a.sales.create({ items: [{ productId: tea, qty: 5 }], paymentMethod: 'cash' });
+    // До 50 товаров пересчёт обязателен
+    assert.equal(await fail(t.a.shifts.close({ cashActual: 49_400 })), '400 VALIDATION');
+    await t.a.shifts.close({ cashActual: 49_400, barCount: [{ productId: tea, actual: 494 }] });
+    const waiting = await t.owner.shifts.waiting();
+    assert.deepEqual(waiting.map((w) => [w.id, w.discrepancy, w.barShortage]), [[first, -600, 10_000]]);
+    // Свою смену сотрудник не принимает — ему она и не напоминает о себе
+    assert.deepEqual(await t.a.shifts.waiting(), []);
+
+    // Следующий видит, сколько оставили; открыл с другой суммой — это видно в списке смен и в журнале
+    assert.equal((await t.b.shifts.handover()).cashLeft, 49_400);
+    const { id: second } = await t.b.shifts.open({ cashStart: 40_000 });
+    assert.deepEqual((await t.owner.shifts.list({})).map((s) => [s.id, s.cashStart, s.cashLeft]), [[second, 40_000, 49_400], [first, 0, null]]);
+    assert.equal((await pool.query(`SELECT new_value->>'cashLeft' AS n FROM audit_log WHERE action = 'shift.open' AND entity_id = $1`, [second])).rows[0].n, '49400');
+    await t.owner.shifts.confirm({ id: first });
+    assert.deepEqual(await t.owner.shifts.waiting(), []);
+
+    // Магазин: 600 товаров — смена сдаётся без пересчёта, остатки не тронуты, ревизии нет
+    await pool.query(`INSERT INTO products (business_id, name, price, category, cost_price, stock_qty, track_stock) SELECT $1, 'Товар ' || n, 1000, '', 500, 7, TRUE FROM generate_series(1, 600) n`, [t.id]);
+    const closed = await t.b.shifts.close({ cashActual: 40_000 });
+    assert.deepEqual([closed.barRevision ?? null, closed.barShortage ?? null], [null, null]);
+    assert.equal((await t.owner.products.list()).filter((p) => p.stockQty === 7).length, 600);
+  });
+
+  test(887, 'возврат: блюдо на полку не вернуть и себестоимость из отчёта не снять, колу из того же заказа — можно', async () => {
+    const t = await newBusiness(['bar', 'shifts', 'debts', 'cafe'], 'cafe');
+    await t.a.shifts.open({ cashStart: 0 });
+    const drink = await cola(t);
+    const soup = (await t.owner.products.save({ name: 'Лагман', price: 40_000, category: '', costPrice: 15_000, stockQty: 0, trackStock: false })).id;
+    const o = await t.a.cafe.orders.open({});
+    for (const productId of [drink, soup]) await t.a.cafe.orders.addItem({ id: o.id, productId, qty: 1 });
+    await t.a.cafe.orders.send({ id: o.id });
+    const { saleId } = await t.a.cafe.orders.pay({ id: o.id, payRest: 'cash' });
+    const info = await t.a.sales.returnInfo({ id: saleId });
+    assert.deepEqual(info.items.map((i) => [i.name, i.shelf]), [['Кола', true], ['Лагман', false]]);
+    await t.a.sales.createReturn({ id: saleId, items: info.items.map((i) => ({ saleItemId: i.id, qty: 1, restock: true })), method: 'cash', reason: 'не понравилось' });
+    assert.deepEqual((await pool.query(`SELECT cost FROM sale_returns WHERE sale_id = $1`, [saleId])).rows.map((r) => Number(r.cost)), [6_000]);
+    assert.deepEqual((await t.owner.products.list()).map((p) => [p.name, p.stockQty]).sort(), [['Кола', 500], ['Лагман', 0]]);
+  });
+
   // Короткие случайные вечера: каждый прогон — новые. Не сошлось — SEED в тексте ошибки; подольше — npm run evening
   const seed = Date.now() % 1_000_000;
   test(872, 'деньги: случайный вечер клуба', async () => void (await evening(seed, 27)));

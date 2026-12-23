@@ -88,3 +88,10 @@ export function buildFixedSettlement(c: PaymentChoice, total: number): Settlemen
   if (payRest && total > 0) return { payments: [{ method: payRest, amount: total }] };
   return settlement;
 }
+
+/** Что сказать кассиру после оплаты: в долг ушло — не «принята вся сумма», иначе он ищет эти деньги в кассе */
+export function paidText(total: number, debt: number, what = 'Оплата'): string {
+  if (debt <= 0) return `${what} ${formatUZS(total)} принята`;
+  if (debt >= total) return `Записано в долг ${formatUZS(debt)}`;
+  return `Принято ${formatUZS(total - debt)}, в долг — ${formatUZS(debt)}`;
+}

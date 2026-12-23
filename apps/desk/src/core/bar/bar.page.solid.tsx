@@ -156,7 +156,8 @@ export default function BarPage() {
         ]
       : []),
     ...(seesSuppliers() && list().length > 0 ? [{ label: 'Поставщики', icon: 'truck' as IconName, onClick: () => setSuppliersOpen(true) }] : []),
-    ...(refunder() && list().length > 0 ? [{ label: 'Возврат', icon: 'undo' as IconName, onClick: () => setReturning(true) }] : []),
+    // Кассиру без права — тоже: покупатель пришёл с возвратом, и надо сказать, кто его оформит
+    ...((refunder() || seller()) && list().length > 0 ? [{ label: 'Возврат', icon: 'undo' as IconName, onClick: () => setReturning(true) }] : []),
   ];
 
   /** Возврат и удаление чека — одни и те же в таблице и в карточках */

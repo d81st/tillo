@@ -7777,6 +7777,10 @@
              "returnedQty": {},
              "refunded": {
               "type": "number"
+             },
+             "shelf": {
+              "type": "boolean",
+              "description": "Товар можно вернуть на полку; блюдо — нет"
              }
             },
             "required": [
@@ -7787,7 +7791,8 @@
              "qtyUnit",
              "amount",
              "returnedQty",
-             "refunded"
+             "refunded",
+             "shelf"
             ]
            }
           },
@@ -10912,7 +10917,7 @@
      "shifts"
     ],
     "operationId": "shifts.handover",
-    "summary": "Что нужно знать, принимая смену: записка прошлой смены и чек-листы. Видит любой сотрудник клуба",
+    "summary": "Что нужно знать, принимая смену: записка прошлой смены и чек-листы. Видит любой сотрудник; сколько оставили в кассе — кто открывает смену",
     "description": "Только читает. Модуль: Смены и касса.",
     "responses": {
      "200": {
@@ -10921,6 +10926,41 @@
        "application/json": {
         "schema": {
          "$ref": "#/components/schemas/Handover"
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/shifts/waiting": {
+   "post": {
+    "tags": [
+     "shifts"
+    ],
+    "operationId": "shifts.waiting",
+    "summary": "Сданные смены, которые ждут подтверждения этим сотрудником, — с недостачей в деньгах и товаре",
+    "description": "Только читает. Модуль: Смены и касса. Нужно любое из прав: shift.confirm.",
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/WaitingShift"
+         }
         }
        }
       }
@@ -22144,6 +22184,301 @@
     }
    }
   },
+  "/salon/visits/unpay": {
+   "post": {
+    "tags": [
+     "salon"
+    ],
+    "operationId": "salon.visits.unpay",
+    "summary": "Отменить оплату: деньги, долг, баллы, абонемент и материалы — обратно, визит снова ждёт оплаты. Пока смена не сдана",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Салон. Нужно любое из прав: visits.void.",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+         },
+         "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+         }
+        },
+        "required": [
+         "id",
+         "reason"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "refunded": {
+           "type": "object",
+           "properties": {
+            "cash": {
+             "type": "number"
+            },
+            "card": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "cash",
+            "card"
+           ]
+          },
+          "id": {
+           "type": "number"
+          },
+          "status": {
+           "enum": [
+            "booked",
+            "cancelled",
+            "done",
+            "finished",
+            "in_service",
+            "no_show",
+            "waiting"
+           ]
+          },
+          "masterId": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "number"
+            }
+           ]
+          },
+          "masterName": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "customerId": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "number"
+            }
+           ]
+          },
+          "customerName": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "customerPhone": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "startsAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "endsAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "queuedAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "startedAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "finishedAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "note": {
+           "type": "string"
+          },
+          "items": {
+           "type": "array",
+           "items": {
+            "$ref": "#/components/schemas/VisitItem"
+           }
+          },
+          "durationMin": {
+           "type": "number"
+          },
+          "servicesAmount": {
+           "type": "number"
+          },
+          "productsAmount": {
+           "type": "number"
+          },
+          "discountAmount": {
+           "type": "number"
+          },
+          "totalDue": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "number"
+            }
+           ]
+          },
+          "paymentMethod": {
+           "anyOf": [
+            {
+             "enum": [
+              "card",
+              "cash",
+              "certificate",
+              "debt",
+              "membership",
+              "mixed",
+              "online",
+              "transfer"
+             ]
+            },
+            {
+             "type": "null"
+            }
+           ]
+          },
+          "commissionAmount": {
+           "type": "number"
+          },
+          "cancelReason": {
+           "type": "string"
+          },
+          "source": {
+           "enum": [
+            "staff",
+            "telegram"
+           ],
+           "description": "Клиент записался сам через Telegram-бота"
+          },
+          "clientConfirmed": {
+           "type": "boolean",
+           "description": "Клиент нажал «Приду» в напоминании"
+          },
+          "reminded": {
+           "type": "boolean"
+          },
+          "createdAt": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "refunded",
+          "id",
+          "status",
+          "masterId",
+          "masterName",
+          "customerId",
+          "customerName",
+          "customerPhone",
+          "startsAt",
+          "endsAt",
+          "queuedAt",
+          "startedAt",
+          "finishedAt",
+          "note",
+          "items",
+          "durationMin",
+          "servicesAmount",
+          "productsAmount",
+          "discountAmount",
+          "totalDue",
+          "paymentMethod",
+          "commissionAmount",
+          "cancelReason",
+          "source",
+          "clientConfirmed",
+          "reminded",
+          "createdAt"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/salon/visits/cancel": {
    "post": {
     "tags": [
@@ -28353,6 +28688,17 @@
        }
       ]
      },
+     "cashLeft": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "description": "Наличные, которые оставила прошлая смена; null — смен ещё не было или открывает не этот сотрудник"
+     },
      "checklistOpen": {
       "type": "array",
       "items": {
@@ -28368,6 +28714,7 @@
     },
     "required": [
      "note",
+     "cashLeft",
      "checklistOpen",
      "checklistClose"
     ]
@@ -31850,6 +32197,17 @@
        }
       ]
      },
+     "cashLeft": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "description": "Сколько наличных оставила прошлая смена (null — первая)"
+     },
      "confirmedBy": {
       "anyOf": [
        {
@@ -31981,6 +32339,7 @@
      "closedBy",
      "openedById",
      "closedById",
+     "cashLeft",
      "confirmedBy",
      "confirmedAt",
      "cashStart",
@@ -33864,6 +34223,41 @@
      "to",
      "rows",
      "totals"
+    ]
+   },
+   "WaitingShift": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "number"
+     },
+     "closedAt": {
+      "type": "string",
+      "format": "date-time"
+     },
+     "closedBy": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "discrepancy": {
+      "type": "number"
+     },
+     "barShortage": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "closedAt",
+     "closedBy",
+     "discrepancy",
+     "barShortage"
     ]
    },
    "WorkRow": {

@@ -6,7 +6,7 @@ import LoyaltyBlock from '@/core/loyalty/components/LoyaltyBlock.solid';
 import { loyaltyBody } from '@/core/loyalty/loyalty.model';
 import type { LoyaltyChoice } from '@/core/loyalty/loyalty.types';
 import PaymentPicker from '@/core/payments/components/PaymentPicker.solid';
-import { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice } from '@/core/payments/payments.choice';
+import { buildSettlement, choiceError, debtPart, initialChoice, type PaymentChoice, paidText } from '@/core/payments/payments.choice';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';
@@ -89,7 +89,7 @@ export default function VisitPaymentSheet(props: { visit: Visit; onClose: () => 
     };
     const success =
       total() > 0
-        ? `Оплата ${formatUZS(total())} принята`
+        ? paidText(total(), debt())
         : giftCover() > 0 && cover() === 0
           ? 'Оплачено сертификатом'
           : cover() > 0 && giftCover() === 0
@@ -108,7 +108,7 @@ export default function VisitPaymentSheet(props: { visit: Visit; onClose: () => 
       footer={
         <SheetActions
           onCancel={props.onClose}
-          primaryText={all() ? `В долг ${formatUZS(debt())}` : `Принять ${formatUZS(total())}`}
+          primaryText={all() ? `В долг ${formatUZS(debt())}` : `Принять ${formatUZS(total() - debt())}`}
           tone={all() ? 'warning' : 'success'}
           onPrimary={() => void submit()}
           loading={pending()}

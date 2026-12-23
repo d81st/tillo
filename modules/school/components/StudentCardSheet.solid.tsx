@@ -208,7 +208,7 @@ function PaySheet(props: { e: EnrollmentView; onClose: () => void; onDone: () =>
           <MoneyInput value={amount()} onChange={setAmount} autofocus />
         </Field>
         <Show when={total() > 0}>
-          <PaymentPicker total={total()} value={choice()} onChange={setChoice} canDebt={false} />
+          <PaymentPicker total={total()} value={choice()} onChange={setChoice} />
         </Show>
         <Show when={err() && total() > 0}>
           <div class="text-[13px] text-money-out">{err()}</div>

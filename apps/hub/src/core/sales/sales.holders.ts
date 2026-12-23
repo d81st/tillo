@@ -56,6 +56,8 @@ export interface SaleOrigin {
   blocker?(db: Db, saleId: number): Promise<string | null>;
   /** Сверх товаров в чеке — процент за обслуживание. Вернули блюдо — возвращается и его доля; null — в этом чеке такого нет */
   extra?(db: Db, saleId: number): Promise<SaleExtra | null>;
+  /** Чек — заказ кухни: то, чему не ведут остаток, приготовили для этого гостя, на полку оно не вернётся */
+  cooked?(db: Db, saleId: number): Promise<boolean>;
   /** Чек удалён (в той же транзакции) */
   deleted?(db: Db, saleId: number, reason: string): Promise<void>;
 }
@@ -71,6 +73,11 @@ export async function saleExtra(db: Db, saleId: number): Promise<SaleExtra | nul
     if (e && e.amount > 0) return e;
   }
   return null;
+}
+
+export async function saleCooked(db: Pick<Db, 'query'>, saleId: number): Promise<boolean> {
+  for (const o of origins) if (await o.cooked?.(db as Db, saleId)) return true;
+  return false;
 }
 
 /**

@@ -3,7 +3,8 @@ import {
   type AuthUser, type Db,
 } from '@hub/kit';
 import type { CashMovementInput, CloseShiftInput, ConfirmShiftInput, OpenShiftInput } from './shifts.schema.js';
-import type { Handover, ShiftListRow, ShiftSummary } from './shifts.types.js';
+import { RECOUNT_LIMIT } from './shifts.recount.js';
+import type { Handover, ShiftListRow, ShiftSummary, WaitingShift } from './shifts.types.js';
 
 /** Работа «Смены» с базой: только сервер (вызывают серверные функции shifts.server.ts) */
 
@@ -15,10 +16,11 @@ function pickChecklist(done: string[], allowed: string[]): string[] {
   return allowed.filter((item) => done.includes(item));
 }
 
-export async function handoverInfo(): Promise<Handover> {
+/** money — сотрудник открывает смену: ему видно, сколько наличных оставила прошлая */
+export async function handoverInfo(money: boolean): Promise<Handover> {
   const [last, s] = await Promise.all([
-    query<{ id: number; handover_note: string; closed_at: Date; by: string | null }>(
-      `SELECT sh.id, sh.handover_note, sh.closed_at, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
+    query<{ id: number; handover_note: string; closed_at: Date; by: string | null; cash_actual: string | null }>(
+      `SELECT sh.id, sh.handover_note, sh.closed_at, sh.cash_actual, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
        FROM shifts sh LEFT JOIN users u ON u.id = sh.closed_by
        WHERE sh.status IN ('closed', 'confirmed') AND sh.closed_at IS NOT NULL
        ORDER BY sh.closed_at DESC LIMIT 1`,
@@ -28,6 +30,7 @@ export async function handoverInfo(): Promise<Handover> {
   const l = last.rows[0];
   return ({
     note: l && l.handover_note ? { shiftId: l.id, text: l.handover_note, by: l.by, closedAt: l.closed_at } : null,
+    cashLeft: money && l && l.cash_actual !== null ? num(l.cash_actual) : null,
     checklistOpen: s.checklistOpen,
     checklistClose: s.checklistClose,
   });
@@ -39,14 +42,20 @@ export async function currentShift(): Promise<{ shift: ShiftSummary | null }> {
 }
 
 export async function openShift(b: OpenShiftInput, userId: number) {
-  const done = pickChecklist(b.checklist, (await getSettings(pool)).checklistOpen);
+  const { checklistOpen, cashLeft } = await handoverInfo(true);
+  const done = pickChecklist(b.checklist, checklistOpen);
   try {
     const { rows } = await query<{ id: number }>(
       `INSERT INTO shifts (status, opened_at, opened_by, cash_start, note, checklist)
        VALUES ('open', now(), $1, $2, $3, jsonb_build_object('open', $4::jsonb, 'close', '[]'::jsonb)) RETURNING id`,
       [userId, b.cashStart, b.note, JSON.stringify(done)],
     );
-    await audit(pool, userId, 'shift.open', 'shift', rows[0].id, null, { cashStart: b.cashStart, checklist: done });
+    await audit(pool, userId, 'shift.open', 'shift', rows[0].id, null, {
+      cashStart: b.cashStart,
+      // Между сменами из кассы взяли или в неё положили — видно, кто открыл с другой суммой
+      cashLeft: cashLeft !== null && cashLeft !== b.cashStart ? cashLeft : undefined,
+      checklist: done,
+    });
     return (await shiftSummary(pool, rows[0].id));
   } catch (err) {
     if ((err as { code?: string }).code === '23505') throw new HttpError(409, 'Смена уже открыта', 'SHIFT_OPEN');
@@ -105,17 +114,21 @@ export async function closeShift(b: CloseShiftInput, user: AuthUser) {
       if (prods.rowCount) {
         const counted = new Map((b.barCount ?? []).map((c) => [c.productId, c.actual]));
         const missing = prods.rows.filter((p) => !counted.has(p.id));
-        if (missing.length) {
+        if (missing.length && prods.rows.length <= RECOUNT_LIMIT) {
           throw new HttpError(400, `Пересчитайте бар: ${missing.slice(0, 3).map((p) => p.name).join(', ')}${missing.length > 3 ? '…' : ''}`, 'VALIDATION', 'barCount');
         }
-        revision = [];
-        shortage = 0;
-        for (const p of prods.rows) {
+        // Товаров много — пересчитали то, что прислали; ничего не пересчитывали — ревизии нет, а не «всё сошлось»
+        const recounted = prods.rows.filter((p) => counted.has(p.id));
+        if (recounted.length) {
+          revision = [];
+          shortage = 0;
+        }
+        for (const p of recounted) {
           const actual = counted.get(p.id)!;
-          revision.push({ productId: p.id, name: p.name, price: p.price, expected: p.stock_qty, actual, byWeight: p.by_weight });
+          revision!.push({ productId: p.id, name: p.name, price: p.price, expected: p.stock_qty, actual, byWeight: p.by_weight });
           const diff = actual - p.stock_qty;
           // На вес: разница в граммах, цена за кг
-          shortage += lineAmount(p.price, -diff, p.by_weight);
+          shortage! += lineAmount(p.price, -diff, p.by_weight);
           if (diff !== 0) {
             changed('products');
             await client.query('UPDATE products SET stock_qty = $1 WHERE id = $2', [actual, p.id]);
@@ -202,6 +215,18 @@ export async function confirmShift(id: number, b: Omit<ConfirmShiftInput, 'id'>,
   return (await shiftSummary(pool, id));
 }
 
+/** Сданные смены, которые ждут этого человека: свою смену принимает другой (владелец сам за кассой — принимает и свою) */
+export async function waitingShifts(user: AuthUser): Promise<WaitingShift[]> {
+  const { rows } = await query<{ id: number; closed_at: Date; discrepancy: string | null; bar_shortage: string | null; by: string | null }>(
+    `SELECT sh.id, sh.closed_at, sh.discrepancy, sh.bar_shortage, COALESCE(NULLIF(u.full_name, ''), u.username) AS by
+     FROM shifts sh LEFT JOIN users u ON u.id = sh.closed_by
+     WHERE sh.status = 'closed' AND ($1 OR (sh.opened_by IS DISTINCT FROM $2 AND sh.closed_by IS DISTINCT FROM $2))
+     ORDER BY sh.closed_at DESC LIMIT 50`,
+    [user.ownerWorks, user.id],
+  );
+  return rows.map((r) => ({ id: r.id, closedAt: r.closed_at, closedBy: r.by, discrepancy: num(r.discrepancy), barShortage: num(r.bar_shortage) }));
+}
+
 /** Список смен: управляющему — все, сотруднику — свои */
 export async function listShifts(limit: number, offset: number, all: boolean, userId: number): Promise<ShiftListRow[]> {
   const { rows } = await query(
@@ -210,7 +235,8 @@ export async function listShifts(limit: number, offset: number, all: boolean, us
             sh.revenue, sh.expenses_total, sh.note, sh.handover_note, sh.checklist, sh.bar_revision, sh.bar_shortage, sh.confirmed_at, sh.opened_by AS opened_by_id, sh.closed_by AS closed_by_id,
             COALESCE(NULLIF(u1.full_name, ''), u1.username) AS opened_by,
             COALESCE(NULLIF(u2.full_name, ''), u2.username) AS closed_by,
-            COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by
+            COALESCE(NULLIF(u3.full_name, ''), u3.username) AS confirmed_by,
+            (SELECT p.cash_actual FROM shifts p WHERE p.status <> 'open' AND p.closed_at <= sh.opened_at AND p.id <> sh.id ORDER BY p.closed_at DESC LIMIT 1) AS cash_left
      FROM shifts sh
      LEFT JOIN users u1 ON u1.id = sh.opened_by
      LEFT JOIN users u2 ON u2.id = sh.closed_by
@@ -233,6 +259,7 @@ export async function listShifts(limit: number, offset: number, all: boolean, us
       confirmedBy: r.confirmed_by,
       confirmedAt: r.confirmed_at,
       cashStart: num(r.cash_start),
+      cashLeft: r.cash_left === null ? null : num(r.cash_left),
       sessionsCount: r.sessions_count,
       totalMinutes: r.total_minutes,
       cashExpected: num(r.cash_expected),

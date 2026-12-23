@@ -201,7 +201,7 @@ export function TeamSheet(props: { t: TournamentDetail; team: Team | null; onClo
       <Show when={canTake}>
         <Switch checked={payNow()} onChange={setPayNow} label={`Взнос ${formatUZS(t.entryFee)} — принять сейчас`} description="Можно и позже: без взноса сетку не построить" />
         <Show when={payNow()}>
-          <PaymentPicker total={t.entryFee} value={choice()} onChange={setChoice} canDebt={false} />
+          <PaymentPicker total={t.entryFee} value={choice()} onChange={setChoice} />
         </Show>
         <Show when={payErr()}>
           <div class="text-[13px] text-destructive">{payErr()}</div>
@@ -236,7 +236,7 @@ export function FeeSheet(props: { t: TournamentDetail; team: Team; onClose: () =
       locked={pending()}
       footer={<SheetActions onCancel={props.onClose} primaryText={`Принять ${formatUZS(due)}`} tone="success" onPrimary={submit} loading={pending()} disabled={!!payErr()} />}
     >
-      <PaymentPicker total={due} value={choice()} onChange={setChoice} canDebt={false} />
+      <PaymentPicker total={due} value={choice()} onChange={setChoice} />
       <Show when={payErr() || form.of('payments', 'debt')}>
         <div class="text-[13px] text-destructive">{payErr() ?? form.of('payments', 'debt')}</div>
       </Show>

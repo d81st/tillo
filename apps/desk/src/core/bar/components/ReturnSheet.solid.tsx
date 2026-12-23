@@ -7,6 +7,7 @@ import { createDebounced, createLiveQuery } from '../../../solid/shared/hooks';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Alert, Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, EmptyState, ErrorState, Field, NumberStepper, SearchBox, Segmented, Sheet, SheetActions, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction } from '../../../solid/shared/ui';
+import { useAuth } from '../../../solid/shared/auth';
 import { rpc } from '@/shared/rpc';
 
 const REASONS = ['Передумал', 'Брак', 'Не подошёл', 'Просрочен'];
@@ -22,12 +23,23 @@ type Item = ReturnInfo['items'][number];
 export default function ReturnSheet(props: { saleId?: number; readOnly?: boolean; onClose: () => void; onDone: () => void }) {
   const initialId = untrack(() => props.saleId);
   const [saleId, setSaleId] = createSignal<number | null>(initialId ?? null);
+  const { can } = useAuth();
+  // Право оформить или смотреть отчёты — с чеком; кассиру без них — только к кому идти
   return (
+    <Show when={can('sales.refund') || can('reports.view')} fallback={<Sheet title="Возврат товара" onClose={props.onClose} footer={<SheetActions onCancel={props.onClose} cancelText="Закрыть" />}><WhoReturns /></Sheet>}>
     <Show when={saleId()} keyed fallback={<FindSale onClose={props.onClose} onPick={setSaleId} />}>
       {(id) => <ReturnForm saleId={id} readOnly={props.readOnly} onBack={initialId ? undefined : () => setSaleId(null)} onClose={props.onClose} onDone={props.onDone} />}
     </Show>
+    </Show>
   );
 }
+
+const WhoReturns = () => (
+  <Alert variant="info">
+    <Icon name="alert" size={20} />
+    <span>Возврат оформляет администратор или кассир с правом «Возврат товара». Право даёт владелец: «Сотрудники» → «Права».</span>
+  </Alert>
+);
 
 function FindSale(props: { onClose: () => void; onPick: (id: number) => void }) {
   const [q, setQ] = createSignal('');
@@ -112,7 +124,7 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
     const t = total();
     const how = m();
     const r = await run(
-      () => rpc.sales.createReturn({ id: props.saleId, items: chosen().map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: picks[it.id]?.restock ?? true })), method: how, reason: reason().trim() }),
+      () => rpc.sales.createReturn({ id: props.saleId, items: chosen().map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: it.shelf && (picks[it.id]?.restock ?? true) })), method: how, reason: reason().trim() }),
       { success: t > 0 ? `Возврат ${formatUZS(t)} — ${how === 'cash' ? 'отдайте наличные из кассы' : 'верните на карту покупателя'}` : 'Товар принят. Деньги не выдавайте: долг по этому чеку был списан' },
     );
     if (r) props.onDone();
@@ -151,7 +163,7 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
               {dd().paymentMethod ? ` · ${methodLabel(dd().paymentMethod!)}` : ''}
             </div>
             <Show when={props.readOnly}>
-              <div class="text-[14px] text-muted-foreground">Только просмотр: возврат оформляют администратор или кассир с правом «Возврат товара».</div>
+              <WhoReturns />
             </Show>
             <Show when={dd().blocker && !props.readOnly}>
               <Alert variant="warning">
@@ -205,7 +217,7 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
                           <Show when={q() > left()}>
                             <div class="text-[13px] text-money-out">Больше, чем можно вернуть: {qtyText(w, left())}</div>
                           </Show>
-                          <Show when={q() > 0}>
+                          <Show when={q() > 0 && it.shelf}>
                             <Switch
                               checked={p()?.restock ?? true}
                               onChange={(restock) => set(it.id, { restock })}

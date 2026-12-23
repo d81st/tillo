@@ -14,8 +14,8 @@ import { materialsInputSchema, saveServiceSchema } from './salon.services.schema
 import { createService, listServices, updateService } from './salon.services.service.js';
 import { updateSalonSettingsSchema } from './salon.settings.schema.js';
 import { getSalonSettings, updateSalonSettings } from './salon.settings.service.js';
-import { cancelInputSchema, closeInputSchema, createSchema, startInputSchema, updateInputSchema, visitIdSchema, visitsDaySchema } from './salon.visits.schema.js';
-import { cancelVisit, closeVisit, createVisit, finishVisit, getVisit, listVisits, startVisit, updateVisit } from './salon.visits.service.js';
+import { cancelInputSchema, closeInputSchema, unpayInputSchema, createSchema, startInputSchema, updateInputSchema, visitIdSchema, visitsDaySchema } from './salon.visits.schema.js';
+import { cancelVisit, closeVisit, unpayVisit, createVisit, finishVisit, getVisit, listVisits, startVisit, updateVisit } from './salon.visits.service.js';
 import { z } from 'zod';
 
 /**
@@ -106,6 +106,8 @@ export const salonFns = {
       .meta({ perms: ['visits.pay'], invalid: 'Укажите способ оплаты' })
       .input(closeInputSchema)
       .handler(({ input: { id, ...b }, context }) => closeVisit(id, b, context.user)),
+    /** Отменить оплату: деньги, долг, баллы, абонемент и материалы — обратно, визит снова ждёт оплаты. Пока смена не сдана */
+    unpay: salon.meta({ perms: ['visits.void'] }).input(unpayInputSchema).handler(({ input, context }) => unpayVisit(input.id, input.reason, context.user)),
     /** Отмена записи / «не пришёл» — пока клиент не оплатил */
     cancel: work.input(cancelInputSchema).handler(({ input: { id, ...b }, context }) => cancelVisit(id, b, context.user)),
   },

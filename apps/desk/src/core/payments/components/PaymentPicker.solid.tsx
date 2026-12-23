@@ -16,7 +16,8 @@ export default function PaymentPicker(props: {
   total: number;
   value: PaymentChoice;
   onChange: (v: PaymentChoice) => void;
-  canDebt: boolean;
+  /** Сотрудник может записать в долг; false — «В долг» серое и сказано почему. Не задано — здесь в долг не продают, и кнопки нет */
+  canDebt?: boolean;
   allowMixed?: boolean;
   /** Ошибка сервера про лимит/стоп-лист для администратора — показать поле причины */
   overrideError?: string;
@@ -28,7 +29,7 @@ export default function PaymentPicker(props: {
   onMount(() => void loadOnlineConfig().then(setOnline));
   const debt = () => debtPart(props.value, props.total);
   // Модуль «Долги» выключен — «В долг» не предлагаем вовсе (а не серой кнопкой)
-  const withDebts = () => hasModule('debts');
+  const withDebts = () => hasModule('debts') && props.canDebt !== undefined;
   const modes = () => {
     const m: Array<{ value: PayMode; label: string; disabled?: boolean }> = [
       { value: 'cash', label: 'Наличные' },
@@ -46,6 +47,9 @@ export default function PaymentPicker(props: {
       <Field label="Способ оплаты *">
         <Segmented block options={modes()} value={props.value.mode} onChange={(mode) => set({ mode })} />
       </Field>
+      <Show when={withDebts() && !props.canDebt}>
+        <div class="text-[13px] text-muted-foreground">В долг записывает администратор. Кассиру это право даёт владелец: «Сотрудники» → «Права».</div>
+      </Show>
       <Show when={props.value.mode === 'online' && props.total > 0}>
         <OnlinePayBox total={props.total} value={props.value.online} onChange={(o) => set({ online: o })} />
       </Show>

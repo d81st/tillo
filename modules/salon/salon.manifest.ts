@@ -13,6 +13,8 @@ export const SALON_MODULE = defineModule({
     { key: 'visits.manage', roles: ['admin', 'operator'] },
     { key: 'visits.own', roles: ['admin', 'master'] },
     { key: 'visits.pay', roles: ['admin', 'operator'] },
+    // Отменить оплату: деньги назад, визит снова ждёт оплаты
+    { key: 'visits.void', roles: ['admin'] },
     { key: 'services.manage', roles: ['owner', 'admin'] },
   ],
 });

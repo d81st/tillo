@@ -61,4 +61,6 @@ export const visitIdSchema = z.object({ id });
 export const updateInputSchema = updateSchema.extend({ id });
 export const startInputSchema = startVisitSchema.extend({ id });
 export const closeInputSchema = closeSchema.extend({ id });
+/** Отмена оплаты: причина обязательна — деньги уходят из кассы */
+export const unpayInputSchema = z.object({ id, reason: z.string().trim().min(2, 'Укажите причину').max(200) });
 export const cancelInputSchema = cancelVisitSchema.extend({ id });

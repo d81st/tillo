@@ -270,6 +270,8 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
     for (const price of [45_000, 99_999]) services.push({ id: (await t.owner.salon.services.save({ name: `Услуга ${price}`, price, durationMin: 30 })).id, price });
     const plan = (await t.owner.salon.passes.savePlan({ name: '5 визитов', visits: 5, price: 333_333 })).id;
     let open: { id: number; who: number; services: number; goods: number } | null = null;
+    /** Оплаченные визиты: как отменить каждый в своей бухгалтерии */
+    const paidVisits: Array<{ id: number; undo: () => void }> = [];
     const gifts: Array<{ id: number; left: number }> = [];
     const passes: Array<{ id: number; who: number; left: number }> = [];
     own.визит = async () => {
@@ -308,6 +310,32 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
       add(points, v.who, x.pointsEarned);
       assert.equal(x.pointsEarned, p.lend ? 0 : Math.floor((left * 5) / 100));
       revenue += x.total;
+      paidVisits.push({ id: v.id, undo: () => {
+        // Деньги, долг, сертификат, абонемент и баллы — как было до оплаты; погашенное по этому долгу вернулось той же отменой
+        revenue -= x.total;
+        if (!p.lend) take(p.method, -left);
+        if (gift) gift.left += x.giftAmount;
+        if (pass) pass.left += 1;
+        add(points, v.who, -Math.min(points.get(v.who)!, x.pointsEarned));
+        open = v;
+      } });
+    };
+    own['отменить оплату'] = async () => {
+      const i = paidVisits.length - 1;
+      if (open || i < 0 || r.chance(0.5)) return false;
+      const x = paidVisits[i];
+      const lent = (await pool.query(`SELECT d.customer_id, d.amount - d.written_off AS n, COALESCE((SELECT json_agg(json_build_object('m', method, 'n', amount)) FROM payments WHERE debt_id = d.id AND voided_at IS NULL), '[]') AS back
+        FROM debts d WHERE ref_type = 'visit' AND ref_id = $1 AND voided_at IS NULL`, [x.id])).rows;
+      await t.admin.salon.visits.unpay({ id: x.id, reason: 'ошиблись' });
+      paidVisits.splice(i, 1);
+      x.undo();
+      for (const d of lent) {
+        add(debt, d.customer_id, -Number(d.n));
+        for (const b of d.back as Array<{ m: Method; n: number }>) {
+          take(b.m, -Number(b.n));
+          add(debt, d.customer_id, Number(b.n));
+        }
+      }
     };
     own.сертификат = async () => {
       const [amount, method] = [r.int(1_000, 200_000), r.pick(['cash', 'card'] as const)];

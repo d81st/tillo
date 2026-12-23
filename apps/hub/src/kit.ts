@@ -36,7 +36,7 @@ export { getSettings } from './core/lib/settings.js';
 /** Товар к продаже: проверка, остаток, списание со склада (оплата заказа кафе — как продажа бара) */
 export { assertForSale, assertSellable, lineAmount, loadForSale, takeStock } from './core/products/index.js';
 /** Расход материалов по рецепту: проверка ингредиентов, себестоимость, списание (услуги салона) */
-export { assertIngredients, lockIngredients, recipeCost, takeIngredients, type RecipeLine } from './core/products/index.js';
+export { assertIngredients, lockIngredients, recipeCost, restoreVisitStock, takeIngredients, type RecipeLine } from './core/products/index.js';
 export { businessDayRange } from './core/lib/period.js';
 export { businessLocalNow, inWindow, minutesUntil, timeToMinutes, todayInBusinessTz } from './core/lib/clock.js';
 // Оплата: способы, расчёт (деньги, долг, предоплата), клиент по ссылке или новый, телефон, баллы лояльности
@@ -45,7 +45,7 @@ export { queueDebtPaymentVoid, queueRefund } from './core/lib/fiscal.js';
 export { methodLabel, payBack, paymentPartSchema, settle, settlementSchema } from './core/lib/settlement.js';
 export { customerRefSchema, resolveCustomer } from './core/lib/customers.js';
 export { normalizePhone } from './core/lib/phone.js';
-export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints } from './core/lib/loyalty.js';
+export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints, undoVisitLoyalty } from './core/lib/loyalty.js';
 // Договоры ядра, к которым модуль подключает свои части: отчёт, баллы доверия, держатели продажи бара
 export { periodCond, periodParams, type ReportFilter, type ReportPart } from './core/reports/index.js';
 export { businessTz, computeTrust, countByCustomer, getTrustConfig, levelOf, offpeakSql, type TrustSource } from './core/trust/index.js';
