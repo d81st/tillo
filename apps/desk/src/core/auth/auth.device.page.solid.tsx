@@ -1,5 +1,6 @@
 import { createSignal, Show } from 'solid-js';
 import { BRAND } from '../../shared/brand';
+import { loginPath } from '../../shared/brand.look';
 import Logo from '../../solid/shared/Logo.solid';
 import { useNavigate } from '../../solid/shared/router';
 import { errorMessage } from '../../shared/api';
@@ -33,7 +34,7 @@ export default function DevicePairPage() {
       const data = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(data.error ?? 'Не удалось подключить');
       setDevice({ token: data.token, id: data.device.id, name: data.device.name, businessName: data.device.businessName });
-      navigate('/login', { replace: true });
+      navigate(loginPath(), { replace: true });
     } catch (err) {
       setError(errorMessage(err));
     } finally {
@@ -73,7 +74,7 @@ export default function DevicePairPage() {
         <Button tone="primary" type="submit" size="lg" loading={busy()} disabled={code().length !== 6}>
           Подключить
         </Button>
-        <Button tone="ghost" onClick={() => navigate('/login', { replace: true })}>
+        <Button tone="ghost" onClick={() => navigate(loginPath(), { replace: true })}>
           Назад ко входу
         </Button>
       </Card>

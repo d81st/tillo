@@ -1,5 +1,7 @@
 import { createEffect, createMemo, createSignal, ErrorBoundary, For, lazy, on, onCleanup, onMount, Show, Suspense, type JSX } from 'solid-js';
 import { BRAND } from '../shared/brand';
+import { brand, loginPath } from '../shared/brand.look';
+import BrandMark from '../solid/shared/BrandMark.solid';
 import { useAuth } from '../solid/shared/auth';
 import { createNow } from '../solid/shared/hooks';
 import { createBarCart } from '../core/bar/bar.cart.solid';
@@ -224,7 +226,7 @@ export default function AppShell(props: { children: JSX.Element }) {
           onClick={() => setBizMenu(true)}
           title="Мои бизнесы"
         >
-          <span class="grid size-9 shrink-0 place-items-center rounded-[10px] bg-primary font-heading text-[14px] font-extrabold text-white">{initials(summary()?.business.name ?? BRAND.name)}</span>
+          <BrandMark name={summary()?.business.name ?? BRAND.name} logo={brand()?.logo} />
           <span class="min-w-0 flex-1 truncate font-heading font-bold tracking-[0.005em] lg:in-[.side-collapsed]:hidden">{summary()?.business.name ?? BRAND.name}</span>
           <Icon name="chevronDown" size={16} class="shrink-0 text-muted-foreground lg:in-[.side-collapsed]:hidden" />
         </button>
@@ -412,12 +414,13 @@ export default function AppShell(props: { children: JSX.Element }) {
               <div class="min-w-0">
                 <button
                   type="button"
-                  class="flex max-w-full items-center gap-1 text-left font-heading text-[18px] font-bold tracking-[0.005em]"
+                  class="flex max-w-full items-center gap-2 text-left font-heading text-[18px] font-bold tracking-[0.005em]"
                   onClick={() => {
                     setDrawer(false);
                     setBizMenu(true);
                   }}
                 >
+                  <Show when={brand()?.logo}>{(logo) => <BrandMark name="" logo={logo()} size={30} />}</Show>
                   <span class="truncate">{summary()?.business.name ?? BRAND.name}</span>
                   <Icon name="chevronDown" size={16} class="shrink-0 text-muted-foreground" />
                 </button>
@@ -499,7 +502,7 @@ export default function AppShell(props: { children: JSX.Element }) {
                   const r = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
                   if (r.ok) {
                     await shell.logout();
-                    navigate('/login', { replace: true });
+                    navigate(loginPath(), { replace: true });
                   }
                 }}
               >

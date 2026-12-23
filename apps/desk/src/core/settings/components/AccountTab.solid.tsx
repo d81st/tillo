@@ -1,6 +1,7 @@
 import { createSignal, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
 import { setToken } from '../../../shared/api';
+import { loginPath } from '../../../shared/brand.look';
 import { ROLE_LABELS, initials, plural } from '../../../shared/format';
 import { getTheme, setTheme, type Theme } from '../../../shared/theme';
 import { password as passwordRule, required } from '../../../shared/validate';
@@ -73,7 +74,7 @@ export default function AccountTab() {
                 const c = await confirm({ title: 'Выйти из аккаунта?', confirmText: 'Выйти', danger: true });
                 if (c.ok) {
                   await shell.logout();
-                  navigate('/login', { replace: true });
+                  navigate(loginPath(), { replace: true });
                 }
               }}
             >

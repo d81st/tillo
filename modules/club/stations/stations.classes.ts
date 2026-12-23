@@ -14,7 +14,7 @@ export type State = 'free' | 'busy' | 'warn' | 'up' | 'paused';
 /** Цвет состояния: полоска сверху (--st-c), рамка, значок — как на карте зала. У игры и паузы рамка не меняется при наведении */
 const CARD: Record<State, string> = {
   free: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:rgba(52,194,111,0.55)] hover:border-border-strong',
-  busy: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--accent)] border-[rgba(79,140,255,0.45)] hover:border-[rgba(79,140,255,0.45)]',
+  busy: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--accent)] border-[color-mix(in_srgb,var(--accent)_45%,transparent)] hover:border-[color-mix(in_srgb,var(--accent)_45%,transparent)]',
   warn: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--debt)] border-money-debt hover:border-border-strong',
   up: 'bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] [--st-c:var(--out)] border-money-out hover:border-border-strong',
   paused:

@@ -17,7 +17,7 @@ export default function ShiftPultBanner() {
   return (
     <>
       <Show when={sm() && !sm()?.shift && can('shift.open')}>
-        <div class="flex min-h-[var(--tap)] w-full items-center gap-3 rounded-lg border border-[rgba(79,140,255,0.35)] bg-[var(--accent-soft)] px-3.5 py-3 text-left text-primary">
+        <div class="flex min-h-[var(--tap)] w-full items-center gap-3 rounded-lg border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[var(--accent-soft)] px-3.5 py-3 text-left text-primary">
           <Icon name="shift" size={24} />
           <span class="min-w-0 flex-1 text-foreground">
             <b>Смена не открыта.</b> Старт сессий и продажи недоступны.

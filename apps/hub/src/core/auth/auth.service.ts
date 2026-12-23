@@ -157,6 +157,19 @@ export async function switchTarget(accountId: number, businessId: number): Promi
   return m.id;
 }
 
+/** Вошли со страницы бизнеса: если человек им управляет — в него; иначе вход как обычно, в свой бизнес */
+export async function memberOnPage(memberId: number, slug: string): Promise<number> {
+  const { rows } = await query<{ id: number; role: string }>(
+    `SELECT t.id, t.role FROM users m
+     JOIN users t ON COALESCE(t.account_id, t.id) = COALESCE(m.account_id, m.id) AND t.is_active
+     JOIN businesses b ON b.id = t.business_id AND b.status = 'active'
+     JOIN business_brand br ON br.business_id = b.id
+     WHERE m.id = $1 AND br.slug = $2`,
+    [memberId, slug],
+  );
+  return rows[0] && isManagerRole(rows[0].role) ? rows[0].id : memberId;
+}
+
 /**
  * Новый пароль — у основной записи аккаунта (общий для всех бизнесов).
  * Выкидывает все устройства во всех бизнесах аккаунта, включая ещё живые access-токены.

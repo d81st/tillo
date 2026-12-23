@@ -20,8 +20,8 @@ function can(perm: Permission): boolean {
 }
 
 /** Вход по паролю. Включён вход с кодом из Telegram — сервер вернул билет второго шага (глава 33) */
-async function login(username: string, password: string): Promise<{ ticket: string; bot: string | null } | null> {
-  const data = await rpc.auth.login({ username, password });
+async function login(username: string, password: string, page?: string): Promise<{ ticket: string; bot: string | null } | null> {
+  const data = await rpc.auth.login({ username, password, page });
   if ('twoStep' in data) return { ticket: data.ticket, bot: data.bot };
   setToken(data.token);
   setUser(data.user);

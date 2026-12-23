@@ -1,5 +1,5 @@
 import { randomBytes } from 'node:crypto';
-import { asSystem, audit, type AuthUser, HttpError, pool, query, withBusinessContext } from '@hub/kit';
+import { asSystem, audit, brandOf, type AuthUser, HttpError, pool, query, withBusinessContext } from '@hub/kit';
 import type { GuestMenu, GuestMenuItem } from './cafe.types.js';
 
 /**
@@ -36,6 +36,7 @@ export async function publicMenu(token: string, tableId: number | null): Promise
   );
   const b = biz.rows[0];
   if (!b || b.status === 'blocked' || !b.cafe_on) throw new HttpError(404, 'Меню не найдено');
+  const brand = await brandOf(b.business_id);
   return withBusinessContext(b.business_id, async () => {
     const [products, options, table] = await Promise.all([
       query<{ id: number; name: string; price: number; category: string }>(
@@ -60,6 +61,7 @@ export async function publicMenu(token: string, tableId: number | null): Promise
     }
     return {
       business: b.name,
+      brand: brand && { color: brand.color, logo: brand.logo },
       table: table.rows[0]?.name ?? null,
       servicePct: Number(b.service_pct ?? 0),
       categories: [...cats.entries()].map(([name, items]) => ({ name, items })),

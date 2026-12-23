@@ -40,6 +40,7 @@ export interface PlatformBilling {
 
 /** Цена модуля: в месяц, и за единицу сверх включённых (ПК-зал — за компьютер) */
 export interface ModulePrice {
+  /** Ключ модуля или услуги (`extra.brand`) */
   module: string;
   label: string;
   price: number;

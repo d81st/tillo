@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
 import { BRAND } from '@/shared/brand';
+import BrandMark from '@/solid/shared/BrandMark.solid';
 import { formatUZS } from '@/shared/format';
 import { useLocation } from '@/solid/shared/router';
 import Logo from '@/solid/shared/Logo.solid';
@@ -61,9 +62,10 @@ export default function PublicMenuPage() {
     >
       <Show when={menu()} fallback={<div class="grid min-h-dvh place-items-center bg-[#f7f5f0] text-[#6b665c]">Загружаем меню…</div>}>
         {(m) => (
-          <div class="min-h-dvh bg-[#f7f5f0] text-[#1b1a17]">
+          <div class="min-h-dvh bg-[#f7f5f0] text-[#1b1a17] [--menu-accent:var(--brand-l,#8a6418)] [--menu-chip:var(--brand-l,#1b1a17)]" data-brand={m().brand?.color ?? 'none'}>
             <header class="sticky top-0 z-10 flex flex-col gap-2.5 border-b border-[#e6e1d6] bg-[#f7f5f0]/95 px-4 pt-4 pb-3 backdrop-blur">
               <div class="mx-auto flex w-full max-w-[720px] items-center gap-3">
+                <Show when={m().brand?.logo}>{(logo) => <BrandMark name={m().business} logo={logo()} size={44} />}</Show>
                 <div class="min-w-0 flex-1">
                   <h1 class="m-0 truncate font-heading text-[22px] font-bold">{m().business}</h1>
                   <div class="text-[13px] text-[#6b665c]">{m().table ? `${m().table} · меню` : 'Меню'}</div>
@@ -76,7 +78,7 @@ export default function PublicMenuPage() {
                   onInput={(e) => setQ(e.currentTarget.value)}
                   placeholder="Найти блюдо"
                   aria-label="Найти блюдо"
-                  class="h-11 w-full rounded-xl border border-[#e6e1d6] bg-white px-3.5 text-[16px] outline-none focus:border-[#b07e22]"
+                  class="h-11 w-full rounded-xl border border-[#e6e1d6] bg-white px-3.5 text-[16px] outline-none focus:border-[var(--menu-accent)]"
                 />
                 <Show when={m().categories.length > 1}>
                   <div class="-mx-4 flex gap-1.5 overflow-x-auto px-4 pb-0.5" role="tablist" aria-label="Разделы меню">
@@ -87,7 +89,7 @@ export default function PublicMenuPage() {
                           role="tab"
                           aria-selected={cat() === c}
                           onClick={() => setCat(c)}
-                          class={`h-9 shrink-0 rounded-full border px-3.5 text-[14px] font-medium ${cat() === c ? 'border-[#1b1a17] bg-[#1b1a17] text-white' : 'border-[#e6e1d6] bg-white'}`}
+                          class={`h-9 shrink-0 rounded-full border px-3.5 text-[14px] font-medium ${cat() === c ? 'border-[var(--menu-chip)] bg-[var(--menu-chip)] text-white' : 'border-[#e6e1d6] bg-white'}`}
                         >
                           {c === null ? 'Всё' : c || 'Блюда'}
                         </button>
@@ -104,7 +106,7 @@ export default function PublicMenuPage() {
               <For each={shown()}>
                 {(c) => (
                   <section class="flex flex-col gap-2">
-                    <h2 class="m-0 text-[13px] font-bold tracking-[0.06em] text-[#8a6418] uppercase">{c.name || 'Блюда'}</h2>
+                    <h2 class="m-0 text-[13px] font-bold tracking-[0.06em] text-[var(--menu-accent)] uppercase">{c.name || 'Блюда'}</h2>
                     <ul class="m-0 flex list-none flex-col divide-y divide-[#ece7dc] rounded-2xl bg-white p-0 shadow-[0_1px_0_#e6e1d6]">
                       <For each={c.items}>
                         {(i) => (

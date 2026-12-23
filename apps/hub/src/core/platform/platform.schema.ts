@@ -1,5 +1,6 @@
 import { INDUSTRIES } from '../lib/settings.js';
 import { z } from 'zod';
+import { EXTRA_KEYS } from '../lib/extras.js';
 
 export const usernameSchema = z
   .string()
@@ -26,3 +27,6 @@ const id = z.number().int().positive();
 export const businessIdSchema = z.object({ id });
 export const renameInputSchema = renameBusinessSchema.extend({ id });
 export const statusInputSchema = businessStatusSchema.extend({ id });
+
+/** Услуга за доплату: подключить или отключить */
+export const extraInputSchema = z.object({ id: z.number().int().positive(), extra: z.enum(EXTRA_KEYS), on: z.boolean() });

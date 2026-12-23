@@ -23,6 +23,6 @@ export const userCard = 'flex items-center gap-3';
 export const userName = 'text-[17px] font-bold';
 
 /** Вход, смена пароля, настройка клуба: карточка по центру на мягком свечении */
-export const loginPage = 'grid min-h-dvh place-items-center bg-[radial-gradient(600px_400px_at_50%_20%,rgba(79,140,255,0.12),transparent_70%)] p-4';
+export const loginPage = 'grid min-h-dvh place-items-center bg-[radial-gradient(600px_400px_at_50%_20%,var(--accent-soft),transparent_70%)] p-4';
 export const loginCard = 'flex w-full max-w-[380px] flex-col gap-4';
 export const loginBrand = 'mb-1 flex items-center justify-center gap-2.5 font-heading text-[22px] font-bold tracking-[0.005em] [&_.icon]:text-primary';

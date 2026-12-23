@@ -1,3 +1,4 @@
+import type { rpc } from '../../shared/rpc';
 import type { Industry, Subscription } from '../../shared/types';
 
 /** Цифры бизнеса за период — «Все мои бизнесы» */
@@ -28,4 +29,6 @@ export interface PlatformBusiness {
   /** Кто завёл бизнес: администратор системы, сам владелец при регистрации или владелец из другого своего бизнеса */
   signupSource: 'platform' | 'self' | 'owner';
   contactPhone: string;
+  /** Подключённые услуги за доплату */
+  extras: Array<Parameters<typeof rpc.platform.setExtra>[0]['extra']>;
 }

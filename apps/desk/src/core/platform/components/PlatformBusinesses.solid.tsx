@@ -9,6 +9,7 @@ import type { PlatformBusiness } from '../../account';
 import type { Industry } from '../../../shared/types';
 import { cn } from '@/lib/utils';
 import type { Credentials } from './BusinessSheets.solid';
+import ExtrasSheet from './ExtrasSheet.solid';
 import { AccessSheet, PaymentSheet } from '../../billing/components/BusinessBillingSheets.solid';
 import { STATE_LABELS, STATE_TONES, subscriptionLine } from '../../billing/billing.text';
 import { rpc } from '../../../shared/rpc';
@@ -43,6 +44,9 @@ function StatusBadges(props: { b: PlatformBusiness }) {
       </Show>
       <Show when={props.b.signupSource === 'self'}>
         <Badge tone="info">сам зарегистрировался</Badge>
+      </Show>
+      <Show when={props.b.extras.includes('brand')}>
+        <Badge tone="accent">фирменный стиль</Badge>
       </Show>
     </span>
   );
@@ -80,6 +84,7 @@ export default function PlatformBusinesses(props: {
   const [q, setQ] = createSignal('');
   const [filter, setFilter] = createSignal<Filter>('all');
   const [pay, setPay] = createSignal<PlatformBusiness | null>(null);
+  const [extras, setExtras] = createSignal<PlatformBusiness | null>(null);
   const [access, setAccess] = createSignal<PlatformBusiness | null>(null);
 
   const count = (f: (b: PlatformBusiness) => boolean) => props.businesses.filter(f).length;
@@ -109,6 +114,7 @@ export default function PlatformBusinesses(props: {
   const items = (b: PlatformBusiness): MenuItem[] => [
     { label: 'Принять оплату подписки', icon: 'wallet', onClick: () => setPay(b) },
     { label: 'Доступ без оплаты', icon: 'gift', onClick: () => setAccess(b) },
+    { label: 'Услуги', icon: 'tag', onClick: () => setExtras(b) },
     { label: 'Переименовать', icon: 'edit', onClick: () => props.onRename(b) },
     {
       label: 'Сбросить пароль владельца',
@@ -284,6 +290,9 @@ export default function PlatformBusinesses(props: {
             }}
           />
         )}
+      </Show>
+      <Show when={extras()} keyed>
+        {(b) => <ExtrasSheet business={b} onClose={() => setExtras(null)} onChanged={() => props.onChanged()} />}
       </Show>
       <Show when={access()} keyed>
         {(b) => (

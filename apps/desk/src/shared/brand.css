@@ -1,0 +1,29 @@
+/*
+ * Палитра бизнеса (учебник, глава 59): цвет выбирают из готовых — на каждом проверены контраст белого текста на кнопке
+ * и самого цвета на фоне карточки (apps/hub/src/core/brand/brand.palette.test.ts). Список цветов — brand.types.ts на сервере.
+ * --brand-d — для тёмной темы, --brand-l — для светлой и страниц, которые всегда светлые (меню гостя).
+ * Действует на всё внутри элемента с data-brand: на <html> — вся программа, на блоке — образец в настройках.
+ */
+@layer base {
+  [data-brand='blue'] { --brand-d: #4f8cff; --brand-l: #2f6fe8; }
+  [data-brand='indigo'] { --brand-d: #7c83ff; --brand-l: #4b50d6; }
+  [data-brand='violet'] { --brand-d: #a974ff; --brand-l: #7c3fe0; }
+  [data-brand='pink'] { --brand-d: #ee5f9b; --brand-l: #c42a72; }
+  [data-brand='red'] { --brand-d: #f2605c; --brand-l: #c9302c; }
+  [data-brand='orange'] { --brand-d: #e07024; --brand-l: #b34d0b; }
+  [data-brand='gold'] { --brand-d: #c08a1e; --brand-l: #8a5f08; }
+  [data-brand='green'] { --brand-d: #2ea65a; --brand-l: #15803d; }
+  [data-brand='teal'] { --brand-d: #1fa3a3; --brand-l: #0e7575; }
+  [data-brand='graphite'] { --brand-d: #7d8ba3; --brand-l: #475569; }
+
+  /* Дважды — чтобы на <html> быть сильнее обычных цветов из index.css */
+  [data-brand][data-brand]:not([data-brand='none']) {
+    --accent: var(--brand-d);
+    --accent-soft: color-mix(in srgb, var(--brand-d) 14%, transparent);
+  }
+  :root[data-theme='light'][data-brand],
+  [data-theme='light'] [data-brand] {
+    --accent: var(--brand-l);
+    --accent-soft: color-mix(in srgb, var(--brand-l) 11%, transparent);
+  }
+}

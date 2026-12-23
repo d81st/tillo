@@ -190,7 +190,7 @@ export function HourlyChart(props: { today: Report['byHour']; yesterday: Report[
       </For>
       <Index each={tv()}>
         {(v, i) => (
-          <rect class={i === nowIdx() ? 'fill-primary' : 'fill-[rgba(79,140,255,0.55)]'} x={X0 + i * bw() + bw() * 0.18} y={yy(v())} width={bw() * 0.64} height={Math.max(0, Y1 - yy(v()))} rx={2.5}>
+          <rect class={i === nowIdx() ? 'fill-primary' : 'fill-[color-mix(in_srgb,var(--accent)_55%,transparent)]'} x={X0 + i * bw() + bw() * 0.18} y={yy(v())} width={bw() * 0.64} height={Math.max(0, Y1 - yy(v()))} rx={2.5}>
             <title>{`${String(props.hours[i]).padStart(2, '0')}:00 — ${formatUZS(v())}`}</title>
           </rect>
         )}
@@ -279,7 +279,7 @@ export function BarToday(props: { top: Report['topProducts']; lowStock: number }
                 </span>
                 <span class="tabular-nums">{formatNumber(t.revenue)}</span>
                 <span class="col-span-full h-1.5 overflow-hidden rounded-[99px] bg-surface-2">
-                  <i class="block h-full rounded-[99px] bg-[linear-gradient(90deg,rgba(79,140,255,0.5),var(--accent))] [transition:width_0.8s]" style={{ width: `${(t.revenue / max()) * 100}%` }} />
+                  <i class="block h-full rounded-[99px] bg-[linear-gradient(90deg,color-mix(in_srgb,var(--accent)_50%,transparent),var(--accent))] [transition:width_0.8s]" style={{ width: `${(t.revenue / max()) * 100}%` }} />
                 </span>
               </li>
             )}

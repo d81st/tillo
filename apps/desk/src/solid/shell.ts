@@ -40,7 +40,7 @@ export interface Shell {
   /** Войти по выданному серверу входу (новый бизнес) и открыть адрес */
   enterBusiness: (token: string, to?: string) => Promise<void>;
   /** Войти логином и паролем (страница входа). Вход с кодом из Telegram — билет второго шага, иначе null */
-  login: (username: string, password: string) => Promise<LoginCodeStep | null>;
+  login: (username: string, password: string, page?: string) => Promise<LoginCodeStep | null>;
   /** Второй шаг входа: 6 цифр из Telegram по билету */
   loginCode: (ticket: string, code: string) => Promise<void>;
   /** Выйти из аккаунта (на сервере и в оболочке) */

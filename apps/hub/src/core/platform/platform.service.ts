@@ -6,6 +6,8 @@ import { withTx } from '../lib/db.js';
 import { auditBusiness as businessAudit } from '../lib/audit.js';
 import { isolationEnforced } from '../lib/isolation.js';
 import { insertBusiness } from '../lib/business.js';
+import { EXTRA_KEYS, EXTRAS, extraLabel, type ExtraKey } from '../lib/extras.js';
+import { changed } from '../live/index.js';
 import { DEFAULT_GRACE_DAYS, subscriptionOf } from '../lib/subscription.js';
 import { config } from '../../config.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -30,6 +32,7 @@ export async function listBusinesses() {
               c.billing_free, c.trial_until, c.paid_until, c.plan_id, c.signup_source, c.contact_phone,
               (SELECT bp.name FROM billing_plans bp WHERE bp.id = c.plan_id) AS plan_name,
               (SELECT ps.grace_days FROM platform_settings ps WHERE ps.id = 1) AS grace_days,
+              (SELECT COALESCE(array_agg(e.extra), '{}') FROM business_extras e WHERE e.business_id = c.id) AS extras,
               (SELECT bs.industry FROM business_settings bs WHERE bs.business_id = c.id) AS industry,
               o.id AS owner_id, o.username AS owner_username, o.full_name AS owner_name,
               o.last_seen_at AS owner_last_seen,
@@ -56,6 +59,7 @@ export async function listBusinesses() {
       planId: r.plan_id,
       signupSource: r.signup_source,
       contactPhone: r.contact_phone,
+      extras: EXTRA_KEYS.filter((k) => (r.extras as string[]).includes(k)),
       owner: r.owner_id
         ? { id: r.owner_id, username: r.owner_username, fullName: r.owner_name, lastSeenAt: r.owner_last_seen, mustChangePassword: r.owner_must_change }
         : null,
@@ -99,6 +103,27 @@ export async function renameBusiness(id: number, b: { name: string }, userId: nu
     }),
   );
   return ({ ok: true });
+}
+
+/** Какие услуги бывают — для окна «Услуги» */
+export const extrasCatalog = () => EXTRAS.map((e) => ({ key: e.key, label: e.label, about: e.about }));
+
+/** Подключить или отключить услугу за доплату. Настроенное бизнесом не стирается: подключат снова — всё на месте */
+export async function setExtra(id: number, extra: ExtraKey, on: boolean, userId: number) {
+  await asSystem(() =>
+    withTx(async (client) => {
+      const b = await client.query('SELECT 1 FROM businesses WHERE id = $1', [id]);
+      if (!b.rowCount) throw new HttpError(404, 'Бизнес не найден');
+      const r = on
+        ? await client.query('INSERT INTO business_extras (business_id, extra, created_by) VALUES ($1, $2, $3) ON CONFLICT DO NOTHING', [id, extra, userId])
+        : await client.query('DELETE FROM business_extras WHERE business_id = $1 AND extra = $2', [id, extra]);
+      if (r.rowCount) await businessAudit(client, id, userId, on ? 'platform.extra_on' : 'platform.extra_off', { extra: extraLabel(extra) });
+    }),
+  );
+  // У владельца «Подписка» и вид программы обновятся сами
+  changed('billing', id);
+  changed('brand', id);
+  return { ok: true as const };
 }
 
 /** Блокировка и разблокировка клуба. Заблокированный клуб выходит отовсюду: refresh-токены сотрудников отзываются */

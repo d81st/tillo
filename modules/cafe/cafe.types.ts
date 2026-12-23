@@ -126,6 +126,8 @@ export interface GuestMenuItem {
 /** Меню для гостя по QR: только то, что продаётся, по категориям */
 export interface GuestMenu {
   business: string;
+  /** Фирменный стиль бизнеса: цвет и логотип; услуга не подключена — null */
+  brand: { color: string; logo: string | null } | null;
   table: string | null;
   servicePct: number;
   categories: Array<{ name: string; items: GuestMenuItem[] }>;

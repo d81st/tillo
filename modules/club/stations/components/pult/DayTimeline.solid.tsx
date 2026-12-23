@@ -11,7 +11,7 @@ import type { SessionRow } from '../../../sessions/sessions.types';
 /** Полосы на дорожке стола: прошедшие игры, идущая (просрочена / на паузе), брони */
 const TL = {
   past: 'bg-[#2a3446] text-transparent',
-  now: 'bg-[rgba(79,140,255,0.6)] text-foreground',
+  now: 'bg-[color-mix(in_srgb,var(--accent)_60%,transparent)] text-foreground',
   over: 'bg-[rgba(255,93,93,0.65)] text-foreground',
   pause: 'bg-[rgba(162,141,255,0.55)] text-foreground',
   book: 'border border-dashed border-money-debt bg-[rgba(242,179,61,0.12)] text-money-debt',

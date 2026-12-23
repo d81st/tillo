@@ -57,7 +57,7 @@ export function HourHeat(props: { hours: Array<{ hour: number; revenue: number; 
             <div
               class="grid aspect-square place-items-center rounded-[6px] bg-surface-3 text-[10px] text-muted-foreground"
               title={`${String(h.hour).padStart(2, '0')}:00 — ${formatUZS(h.revenue)}, ${h.sessions} сесс.`}
-              style={{ background: h.revenue > 0 ? `rgba(79, 140, 255, ${0.15 + k() * 0.85})` : undefined, color: k() > 0.55 ? '#fff' : undefined }}
+              style={{ background: h.revenue > 0 ? `color-mix(in srgb, var(--accent) ${Math.round(15 + k() * 85)}%, transparent)` : undefined, color: k() > 0.55 ? '#fff' : undefined }}
             >
               {h.hour}
             </div>

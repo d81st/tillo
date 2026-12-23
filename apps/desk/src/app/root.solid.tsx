@@ -10,6 +10,8 @@ import {
   type AnyRoute,
 } from '@tanstack/solid-router';
 import { createEffect, createMemo, createSignal, ErrorBoundary, Match, on, onCleanup, Show, Suspense, Switch, type Component, type JSX } from 'solid-js';
+import { unwrap } from 'solid-js/store';
+import { applyBrand, loginPath } from '@/shared/brand.look';
 import { rpc } from '@/shared/rpc';
 import { MONEY_TOPICS } from '../shared/live.topics';
 import { screens, type ScreenPage } from '../shared/screens';
@@ -79,6 +81,12 @@ function SummaryQuery(props: { ms: number }) {
   });
   return null;
 }
+/** Вид программы: логотип и цвет бизнеса. Поменяли в настройках или подключили услугу — вид сменится сам */
+function BrandScope() {
+  const q = createLiveQuery({ queryKey: ['brand.mine'], fetch: () => rpc.brand.mine(), topics: ['brand', 'settings'] });
+  createEffect(on(q.updatedAt, () => q.data() && applyBrand(structuredClone(unwrap(q.data()!.brand)))));
+  return null;
+}
 function SummaryScope() {
   const fast = () => screens().some((s) => s.fastSummary && session.hasModule(s.module as ModuleKey));
   return <Show when={fast() ? 10000 : 30000} keyed>{(ms) => <SummaryQuery ms={ms} />}</Show>;
@@ -114,6 +122,7 @@ function Guarded(props: { page: ScreenPage; children: JSX.Element }) {
 
 const pageOf = (load: () => Promise<{ default: Component }>) => lazyRouteComponent(load);
 const LoginPage = pageOf(() => import('../core/auth/auth.login.page.solid'));
+const BrandLoginPage = pageOf(() => import('../core/brand/brand.login.page.solid'));
 const DevicePairPage = pageOf(() => import('../core/auth/auth.device.page.solid'));
 const RegisterPage = pageOf(() => import('../core/auth/auth.register.page.solid'));
 const ChangePasswordPage = pageOf(() => import('../core/auth/auth.password.page.solid'));
@@ -193,6 +202,7 @@ const reportRedirect = createRoute({ getParentRoute: () => shellRoute, path: '/r
 
 const routeTree = rootRoute.addChildren([
   guest('/login', LoginPage),
+  guest('/b/$slug', BrandLoginPage),
   guest('/device', DevicePairPage),
   guest('/register', RegisterPage),
   ...bareRoutes,
@@ -275,7 +285,7 @@ function Root() {
             <ScreenSpinner />
           </Match>
           <Match when={!u()}>
-            <Show when={guestPage()} fallback={<Navigate to="/login" replace />}>
+            <Show when={guestPage()} fallback={<Navigate to={loginPath()} replace />}>
               <Outlet />
             </Show>
           </Match>
@@ -293,6 +303,7 @@ function Root() {
           </Match>
           <Match when={u()}>
             <SummaryScope />
+            <BrandScope />
             <Outlet />
           </Match>
         </Switch>

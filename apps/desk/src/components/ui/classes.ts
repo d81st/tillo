@@ -21,7 +21,7 @@ export const buttonCva = cva(
   {
     variants: {
       variant: {
-        primary: ['bg-primary text-white shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]', brighter],
+        primary: ['bg-primary text-white shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent)_90%,transparent)]', brighter],
         success: ['bg-money-in text-[#052412] shadow-[0_8px_24px_-12px_rgba(52,194,111,0.8)] in-data-[theme=light]:text-white', brighter],
         destructive: ['bg-money-out text-white shadow-[0_8px_24px_-12px_rgba(255,93,93,0.8)]', brighter],
         warning: ['bg-money-debt text-[#1b1300] in-data-[theme=light]:text-white', brighter],
@@ -136,10 +136,10 @@ export const toggleItemVariants = cva('', {
     variant: {
       segmented: cn(
         'inline-flex min-h-10 lg:min-h-[38px] items-center justify-center gap-1.5 rounded-[9px] px-3 text-[14px] font-semibold whitespace-nowrap text-muted-foreground [transition:background_0.2s,color_0.2s,border-color_0.2s]',
-        'hover:not-data-[state=on]:text-foreground disabled:opacity-40 data-[state=on]:bg-primary data-[state=on]:text-white data-[state=on]:shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]',
+        'hover:not-data-[state=on]:text-foreground disabled:opacity-40 data-[state=on]:bg-primary data-[state=on]:text-white data-[state=on]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent)_90%,transparent)]',
         focusRing,
       ),
-      chips: cn(chipItem, 'data-[state=off]:hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-white data-[state=on]:shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]'),
+      chips: cn(chipItem, 'data-[state=off]:hover:text-foreground data-[state=on]:border-primary data-[state=on]:bg-primary data-[state=on]:text-white data-[state=on]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent)_90%,transparent)]'),
     },
   },
   defaultVariants: { variant: 'segmented' },
@@ -252,7 +252,7 @@ export const nativeSelectIcon = 'pointer-events-none absolute top-1/2 right-3 [t
 export const avatarVariants = cva('grid shrink-0 place-items-center rounded-full font-bold', {
   variants: {
     tone: {
-      soft: 'bg-[linear-gradient(135deg,rgba(79,140,255,0.22),rgba(79,140,255,0.08))] text-primary',
+      soft: 'bg-[linear-gradient(135deg,color-mix(in_srgb,var(--accent)_22%,transparent),color-mix(in_srgb,var(--accent)_8%,transparent))] text-primary',
       solid: 'bg-primary text-white',
     },
     size: {
@@ -286,5 +286,5 @@ export const tabsTriggerBar =
   'inline-flex min-h-10 items-center justify-center gap-1.5 rounded-[11px] px-3 text-[14px] whitespace-nowrap font-bold text-muted-foreground [transition:background_0.2s,color_0.2s] data-[state=active]:bg-surface-3 data-[state=active]:text-foreground data-[state=active]:shadow-[inset_0_0_0_1px_var(--border-strong)] focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary';
 export const tabsTriggerChips = cn(
   chipItem,
-  'data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-[0_8px_24px_-12px_rgba(79,140,255,0.9)]',
+  'data-[state=inactive]:hover:text-foreground data-[state=active]:border-primary data-[state=active]:bg-primary data-[state=active]:text-white data-[state=active]:shadow-[0_8px_24px_-12px_color-mix(in_srgb,var(--accent)_90%,transparent)]',
 );

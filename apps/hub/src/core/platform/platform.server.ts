@@ -7,8 +7,8 @@ import { telegramEnabled } from '../telegram/index.js';
 import { metricsSnapshot } from '../metrics/index.js';
 import { demoFns } from '../demo/index.js';
 import { platformBillingFns } from '../billing/billing.server.js';
-import { businessIdSchema, createBusinessSchema, renameInputSchema, statusInputSchema } from './platform.schema.js';
-import { createBusiness, listBusinesses, renameBusiness, resetOwnerPassword, securityOverview, setBusinessStatus } from './platform.service.js';
+import { businessIdSchema, createBusinessSchema, extraInputSchema, renameInputSchema, statusInputSchema } from './platform.schema.js';
+import { createBusiness, extrasCatalog, listBusinesses, renameBusiness, resetOwnerPassword, securityOverview, setBusinessStatus, setExtra } from './platform.service.js';
 
 const none = z.object({}).optional();
 const sa = fn.meta({ guard: superadminOnly });
@@ -34,6 +34,9 @@ export const platformFns = {
   block: sa.input(statusInputSchema).handler(({ input, context }) => setBusinessStatus(input.id, 'blocked', input.reason, context.user.id)),
   unblock: sa.input(statusInputSchema).handler(({ input, context }) => setBusinessStatus(input.id, 'active', input.reason, context.user.id)),
   resetOwnerPassword: sa.input(businessIdSchema).handler(({ input, context }) => resetOwnerPassword(input.id, context.user.id)),
+  /** Услуги за доплату: какие бывают; подключить бизнесу или отключить */
+  extras: read.input(none).handler(() => extrasCatalog()),
+  setExtra: sa.input(extraInputSchema).handler(({ input, context }) => setExtra(input.id, input.extra, input.on, context.user.id)),
   security: read.input(none).handler(async () => isoDates(await securityOverview())),
   billing: platformBillingFns,
 };

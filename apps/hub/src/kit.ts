@@ -78,6 +78,8 @@ export { contentHash } from './core/lib/content-hash.js';
 export { MODULES_DIR } from './paths.js';
 /** Онлайн-оплата (пополнение баланса гостя ПК-зала по ссылке): счёт, его состояние, включена ли у бизнеса */
 export { createOnlineInvoice, getOnlinePayment, onlineConfig } from './core/payments/index.js';
+/** Лицо бизнеса (логотип, цвет) — для страниц модуля без входа; услуга не подключена — null */
+export { brandOf, type BrandView } from './core/brand/index.js';
 /** Подписка бизнеса и оплата за единицы модуля (компьютеры ПК-зала) */
 export { DEFAULT_GRACE_DAYS, subscriptionOf } from './core/lib/subscription.js';
 export type { BillingUnit } from './core/billing/billing.units.js';

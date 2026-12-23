@@ -6,6 +6,7 @@
 import { accountFns } from './core/account/index.js';
 import { authFns } from './core/auth/index.js';
 import { billingFns } from './core/billing/index.js';
+import { brandFns } from './core/brand/index.js';
 import { platformFns } from './core/platform/index.js';
 import { signupFns } from './core/signup/index.js';
 import { customersFns } from './core/customers/index.js';
@@ -51,6 +52,7 @@ export const SERVER_FNS = {
   account: accountFns,
   auth: authFns,
   billing: billingFns,
+  brand: brandFns,
   platform: platformFns,
   signup: signupFns,
   customers: customersFns,

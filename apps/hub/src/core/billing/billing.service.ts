@@ -10,6 +10,7 @@ import type { AccessInput, ModulePricesInput, PaymentInput, PlanInput, PlatformS
 import type { BillingPayment, BillingPlan, ModulePrice, MySubscription, PlatformBilling, Quote, QuoteLine } from './billing.types.js';
 import { billingUnitOf, billingUnits } from './billing.units.js';
 import { DIRECTIONS } from '../../catalog/directions.js';
+import { EXTRAS, extrasOf, priceKey } from '../lib/extras.js';
 
 interface PlanRow {
   id: number;
@@ -80,18 +81,21 @@ export async function platformBilling(): Promise<PlatformBilling> {
 
 const emptyQuote = (yearMonths: number): Quote => ({ priced: false, lines: [], month: 0, year: 0, yearMonths });
 
-/** Цены модулей: каждый модуль каталога (даже без цены) — чтобы администратор видел весь список */
+/** Что продаётся: модули каталога, за ними — услуги за доплату */
+const GOODS: Array<{ key: string; label: string }> = [...DIRECTIONS.map((d) => ({ key: d.key as string, label: d.label })), ...EXTRAS.map((e) => ({ key: priceKey(e.key), label: `Услуга: ${e.label.toLowerCase()}` }))];
+
+/** Цены: каждый модуль и каждая услуга (даже без цены) — чтобы администратор видел весь список */
 async function modulePrices(): Promise<ModulePrice[]> {
   const { rows } = await asSystem(() => query<{ module: string; price: string; unit_price: string; included_units: number }>('SELECT module, price, unit_price, included_units FROM billing_module_prices'));
   const by = new Map(rows.map((r) => [r.module, r]));
-  return DIRECTIONS.map((d) => {
+  return GOODS.map((d) => {
     const r = by.get(d.key);
     return { module: d.key, label: d.label, price: num(r?.price ?? 0), unitPrice: num(r?.unit_price ?? 0), includedUnits: r?.included_units ?? 0, unitLabel: billingUnitOf(d.key)?.label ?? '' };
   });
 }
 
 export async function saveModulePrices(b: ModulePricesInput): Promise<PlatformBilling> {
-  const known = new Set<string>(DIRECTIONS.map((d) => d.key));
+  const known = new Set(GOODS.map((d) => d.key));
   const units = new Set(billingUnits().map((u) => u.module));
   for (const p of b.prices) {
     if (!known.has(p.module)) throw new HttpError(400, `Неизвестный модуль «${p.module}»`, 'VALIDATION', 'prices');
@@ -118,12 +122,14 @@ const fmtDay = (d: Date) => `${String(d.getUTCDate()).padStart(2, '0')}.${String
  * Модуль, включённый позже, первые дни бесплатен (настройка платформы). Цены не заданы — priced: false.
  */
 export async function businessQuote(businessId: number, now = Date.now()): Promise<Quote> {
-  const [settings, prices, bs] = await Promise.all([
+  const [settings, prices, bs, extras] = await Promise.all([
     platformSettings(),
     modulePrices(),
     asSystem(() => query<{ modules: string[]; module_since: Record<string, string> }>('SELECT modules, module_since FROM business_settings WHERE business_id = $1', [businessId])),
+    extrasOf(businessId),
   ]);
-  const modules = bs.rows[0]?.modules ?? [];
+  // Услуги считаются как модули без пробного срока: их подключают по договорённости
+  const modules = [...(bs.rows[0]?.modules ?? []), ...extras.map(priceKey)];
   const since = bs.rows[0]?.module_since ?? {};
   const lines: QuoteLine[] = [{ title: 'Ядро Tillo', amount: settings.corePrice, note: 'клиенты, оплата, сотрудники, отчёты' }];
   for (const p of prices.filter((x) => modules.includes(x.module))) {

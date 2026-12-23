@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
 import QRCode from 'qrcode';
 import { BRAND } from '@/shared/brand';
+import { brand } from '@/shared/brand.look';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import Logo from '@/solid/shared/Logo.solid';
 import { Button } from '@/solid/shared/ui';
@@ -48,7 +49,13 @@ export default function MenuQrPrintPage() {
             {(c) => (
               <div class="flex break-inside-avoid flex-col items-center gap-2 rounded-xl border border-gray-300 p-4 text-center">
                 <div class="flex items-center gap-1.5 text-[13px] font-semibold">
-                  <Logo size={20} /> {BRAND.name}
+                  <Show when={brand()} fallback={<><Logo size={20} /> {BRAND.name}</>}>
+                    {(b) => (
+                      <>
+                        <Show when={b().logo}>{(src) => <img src={src()} alt="" class="size-6 object-contain" />}</Show> {b().business}
+                      </>
+                    )}
+                  </Show>
                 </div>
                 <img src={c.src} alt={`QR-код меню: ${c.title}`} class="aspect-square w-full max-w-[220px]" />
                 <b class="text-[18px]">{c.title}</b>

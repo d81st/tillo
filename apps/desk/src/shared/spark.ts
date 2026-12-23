@@ -10,6 +10,6 @@ export function sparkGeometry(values: number[]): { line: string; end: number[] }
 }
 
 export const sparkSvg = 'pointer-events-none absolute right-2.5 bottom-2.5 h-9 w-24 max-[1024px]:hidden @max-[300px]/kpi:static @max-[300px]/kpi:mt-1 @max-[300px]/kpi:self-end';
-export const sparkFill = 'fill-[rgba(79,140,255,0.16)]';
+export const sparkFill = 'fill-[color-mix(in_srgb,var(--accent)_16%,transparent)]';
 export const sparkLine = 'fill-none stroke-primary stroke-[1.6]';
 export const sparkDot = 'fill-primary';
