@@ -46,9 +46,16 @@ export function saleLabelSql(): string {
  * «Откуда чек»: дело отрасли, которое само пробило продажу (заказ магазина и кафе, выезд из номера). Чек удаляют — дело обязано
  * узнать: иначе заказ навсегда «оплачен», хотя денег и чека нет.
  */
+export interface SaleExtra {
+  /** Как это назвать кассиру и в чеке возврата */
+  title: string;
+  amount: number;
+}
 export interface SaleOrigin {
   /** Чек этого дела удалять нельзя — почему (null — можно) */
   blocker?(db: Db, saleId: number): Promise<string | null>;
+  /** Сверх товаров в чеке — процент за обслуживание. Вернули блюдо — возвращается и его доля; null — в этом чеке такого нет */
+  extra?(db: Db, saleId: number): Promise<SaleExtra | null>;
   /** Чек удалён (в той же транзакции) */
   deleted?(db: Db, saleId: number, reason: string): Promise<void>;
 }
@@ -57,6 +64,14 @@ export function registerSaleOrigin(o: SaleOrigin): void {
   if (!origins.includes(o)) origins.push(o);
 }
 export const saleOrigins = (): readonly SaleOrigin[] => origins;
+
+export async function saleExtra(db: Db, saleId: number): Promise<SaleExtra | null> {
+  for (const o of origins) {
+    const e = await o.extra?.(db, saleId);
+    if (e && e.amount > 0) return e;
+  }
+  return null;
+}
 
 /**
  * «Чужая касса» (ядро + модули, шаг 7): продажи, которые пришли из кассы модуля (касса ПК-зала) — их деньги и смена

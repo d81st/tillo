@@ -231,8 +231,80 @@ export default function moneyTests() {
     assert.equal((await till(t)).cash, 400_000);
   });
 
+  test(883, 'деньги: блюдо вернули — вернулось и его обслуживание, а чаевые остались; баллы — в доле от всего чека', async () => {
+    const t = await newBusiness(['bar', 'shifts', 'debts', 'cafe'], 'cafe');
+    await t.owner.cafe.settings.save({ servicePct: 10 });
+    await t.owner.loyalty.saveSettings({ on: true, earnPct: 5, maxRedeemPct: 50 });
+    // Виртуальная касса подключена: чек возврата должен повторять чек продажи
+    await pool.query(`INSERT INTO integrations (business_id, kind, provider, is_active, hook_token, settings) VALUES ($1, 'fiscal', 'test', TRUE, $2, '{"serviceIkpu":"111","goodsIkpu":"222"}')`, [t.id, String(t.id).padStart(32, 'a')]);
+    await t.a.shifts.open({ cashStart: 0 });
+    const who = await guest(t);
+    const soup = await cola(t);
+    const o = await t.a.cafe.orders.open({ tableId: (await t.owner.cafe.tables.save({ name: 'Т1' })).id });
+    await t.a.cafe.orders.addItem({ id: o.id, productId: soup, qty: 3 });
+    await t.a.cafe.orders.send({ id: o.id });
+    const paid = await t.a.cafe.orders.pay({ id: o.id, payRest: 'cash', tip: { amount: 2_000, method: 'cash' }, loyalty: { customerId: who, redeem: 0 } });
+    assert.deepEqual([paid.due, paid.service, paid.pointsEarned], [33_000, 3_000, 1_650]);
+
+    const info = await t.a.sales.returnInfo({ id: paid.saleId });
+    assert.deepEqual([info.extra, info.refundable], [{ title: 'Обслуживание', amount: 3_000, refunded: 0 }, 33_000]);
+    const back = (qty: number) => t.a.sales.createReturn({ id: paid.saleId, items: [{ saleItemId: info.items[0].id, qty, restock: true }], method: 'cash', reason: 'пересолено' });
+    const one = await back(1);
+    assert.deepEqual([one.total, one.money, one.service], [11_000, 11_000, 1_000]);
+    assert.deepEqual(await till(t), { cash: 24_000, card: 0, revenue: 22_000 });
+    const points = async () => Number((await pool.query('SELECT SUM(delta) AS n FROM loyalty_entries WHERE customer_id = $1', [who])).rows[0].n);
+    assert.equal(await points(), 1_100);
+
+    // Остальное — ровно остаток чека; чаевые официанта не тронуты
+    assert.equal((await back(2)).total, 22_000);
+    assert.deepEqual(await till(t), { cash: 2_000, card: 0, revenue: 0 });
+    assert.equal(await points(), 0);
+    const f = (await pool.query(`SELECT kind, total, lines FROM fiscal_receipts WHERE business_id = $1 ORDER BY id`, [t.id])).rows;
+    assert.deepEqual(f.map((x) => [x.kind, Number(x.total), x.lines.map((l: { name: string; ikpu: string; amount: number }) => `${l.name} ${l.ikpu} ${l.amount}`)]), [
+      ['sale', 33_000, ['Кола 222 30000', 'Обслуживание 111 3000']],
+      ['refund', 11_000, ['Кола 222 10000', 'Обслуживание 111 1000']],
+      ['refund', 22_000, ['Кола 222 20000', 'Обслуживание 111 2000']],
+    ]);
+  });
+
+  test(884, 'деньги: учебный центр — новая цена, расписание и учитель не меняют прошлые месяцы', async () => {
+    const t = await newBusiness(['bar', 'shifts', 'debts', 'school'], 'school');
+    await t.a.shifts.open({ cashStart: 0 });
+    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    const first = (back: number) => new Date(Date.UTC(Number(today.slice(0, 4)), Number(today.slice(5, 7)) - 1 - back, 1)).toISOString().slice(0, 10);
+    const [old, last, now] = [first(2), first(1), first(0)];
+    const [anna, boris] = (await t.owner.users.list()).users.filter((u) => u.role === 'operator').map((u) => u.id);
+    const course = (await t.owner.school.courses.save({ name: 'Курс', monthlyPrice: 300_000 })).id;
+    const group = { courseId: course, name: 'А1', teacherId: anna, days: [0, 1, 2, 3, 4, 5, 6], startsAt: '10:00', durationMin: 60, payKind: 'percent' as const, payValue: 40, startedOn: old };
+    const { id } = await t.owner.school.groups.save(group);
+    const pupil = await t.admin.school.enrollments.create({ groupId: id, student: { name: 'Ученик' }, joinedOn: old });
+    const charges = async () => (await t.owner.school.students.card({ id: pupil.customerId })).enrollments[0].charges.map((c) => [`${c.month}-01`, c.amount]);
+    assert.deepEqual(await charges(), [[now, 300_000], [last, 300_000], [old, 300_000]]);
+
+    // Прошлый месяц оплачен и посчитан учителю: 40% — Анне
+    await t.a.school.enrollments.pay({ id: pupil.enrollmentId, payments: [{ method: 'cash', amount: 300_000 }] });
+    // Платёж переписать нельзя (так и задумано) — переносим в прошлый месяц в обход запрета
+    await pool.query(`ALTER TABLE payments DISABLE TRIGGER USER`);
+    await pool.query(`UPDATE payments SET created_at = $2::date + interval '10 days' WHERE business_id = $1`, [t.id, last]);
+    await pool.query(`ALTER TABLE payments ENABLE TRIGGER USER`);
+    const commission = async (month: string) => Object.fromEntries((await t.owner.payroll.list({ month: month.slice(0, 7) })).rows.map((r) => [r.userId, r.commission]));
+    assert.equal((await commission(last))[anna], 120_000);
+
+    // С этого месяца — другой учитель, другая ставка, цена и дни
+    await t.owner.school.groups.save({ ...group, id, teacherId: boris, payValue: 50, days: [0] });
+    await t.admin.school.enrollments.save({ id: pupil.enrollmentId, monthlyPrice: 900_000 });
+    await t.a.school.enrollments.pay({ id: pupil.enrollmentId, payments: [{ method: 'cash', amount: 100_000 }] });
+    const [before, after] = [await commission(last), await commission(now)];
+    assert.deepEqual([before[anna], before[boris], after[anna], after[boris]], [120_000, 0, 0, 50_000]);
+    assert.deepEqual(await charges(), [[now, 900_000], [last, 300_000], [old, 300_000]]);
+
+    // Ушёл последним днём прошлого месяца: этот убран, прошлые — как были, а не по 900 000
+    await t.admin.school.enrollments.leave({ id: pupil.enrollmentId, leftOn: new Date(Date.parse(now) - 86_400_000).toISOString().slice(0, 10) });
+    assert.deepEqual(await charges(), [[last, 300_000], [old, 300_000]]);
+  });
+
   // Короткие случайные вечера: каждый прогон — новые. Не сошлось — SEED в тексте ошибки; подольше — npm run evening
   const seed = Date.now() % 1_000_000;
   test(872, 'деньги: случайный вечер клуба', async () => void (await evening(seed, 27)));
-  for (const [i, trade] of (['cafe', 'shop', 'hotel', 'salon'] as const).entries()) test(873 + i, `деньги: случайный день — ${trade}`, async () => void (await tradeDay(trade, seed + i, 45)));
+  for (const [i, trade] of (['cafe', 'shop', 'hotel', 'salon', 'school', 'tournaments'] as const).entries()) test(873 + i, `деньги: случайный день — ${trade}`, async () => void (await tradeDay(trade, seed + i, 45)));
 }

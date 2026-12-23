@@ -1,5 +1,6 @@
 import type { z } from 'zod';
-import { audit, changed, type Db, HttpError, num, numOrNull, query, withTx } from '@hub/kit';
+import { audit, changed, type Db, HttpError, num, numOrNull, query, todayInBusinessTz, withTx } from '@hub/kit';
+import { accrue, monthBounds } from './school.billing.js';
 import type { courseSchema, groupSchema } from './school.schema.js';
 import type { CourseView, GroupView, PayKind } from './school.types.js';
 
@@ -147,6 +148,9 @@ export async function saveGroup(id: number | null, d: z.infer<typeof groupSchema
     } else {
       const old = await db.query('SELECT * FROM school_groups WHERE id = $1 FOR UPDATE', [gid]);
       if (!old.rows[0]) throw new HttpError(404, 'Группа не найдена');
+      // Месяцы, до которых ещё не дошла очередь, — по прежнему расписанию
+      const students = await db.query<{ id: number }>('SELECT id FROM school_enrollments WHERE group_id = $1', [gid]);
+      await accrue(db, todayInBusinessTz(), students.rows.map((x) => x.id));
       // Дни и дата начала меняют число занятий в месяце — начисления прошлых месяцев от этого не меняются,
       // новые месяцы считаются по новому расписанию
       await db.query(
@@ -156,6 +160,12 @@ export async function saveGroup(id: number | null, d: z.infer<typeof groupSchema
       );
       await audit(db, userId, 'school.group.update', 'school_group', gid, old.rows[0], d);
     }
+    // Учитель и ставка — с текущего месяца: сменили их в декабре — ноябрьская зарплата прежняя
+    await db.query(
+      `INSERT INTO school_group_pay (group_id, month, teacher_id, pay_kind, pay_value) VALUES ($1, $2, $3, $4, $5)
+       ON CONFLICT (group_id, month) DO UPDATE SET teacher_id = EXCLUDED.teacher_id, pay_kind = EXCLUDED.pay_kind, pay_value = EXCLUDED.pay_value`,
+      [gid, id === null ? '2000-01-01' : monthBounds(todayInBusinessTz()).first, d.teacherId, d.payKind, d.payKind === 'none' ? 0 : d.payValue],
+    );
     // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
     changed('payroll');
     return getGroup(db, gid);

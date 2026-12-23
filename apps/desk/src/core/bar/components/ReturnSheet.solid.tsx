@@ -92,8 +92,17 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
   };
   const chosen = () => (d()?.items ?? []).filter((it) => qtyOf(it) > 0);
   const over = () => chosen().find((it) => qtyOf(it) > it.qty - it.returnedQty);
+  const goods = () => chosen().reduce((s, it) => s + amountOf(it), 0);
+  /** Обслуживание кафе — в той же доле, что и блюда (как на сервере) */
+  const service = () => {
+    const e = d()?.extra;
+    const all = (d()?.items ?? []).reduce((s, it) => s + it.amount, 0);
+    if (!e || all <= 0 || goods() <= 0) return 0;
+    const refunded = d()!.items.reduce((s, it) => s + it.refunded, 0);
+    return Math.max(0, Math.round((e.amount * (refunded + goods())) / all) - e.refunded);
+  };
   /** На руки — не больше, чем клиент за чек заплатил: списанный долг деньгами не возвращают */
-  const total = () => Math.min(d()?.refundable ?? 0, chosen().reduce((s, it) => s + amountOf(it), 0));
+  const total = () => Math.min(d()?.refundable ?? 0, goods() + service());
   const set = (id: number, p: Partial<Pick>) => setPicks(id, (x) => ({ qty: x?.qty ?? '', restock: x?.restock ?? true, ...p }));
   const ready = () => !!d() && !d()!.blocker && chosen().length > 0 && !over() && reason().trim().length >= 2;
   const qtyText = (w: boolean, q: number) => (w ? `${kgText(q)} кг` : `${q} шт`);
@@ -211,6 +220,15 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
                 }}
               </For>
             </div>
+            <Show when={dd().extra && !dd().blocker}>
+              <div class="flex items-baseline justify-between gap-2 rounded-md border border-border p-2.5 text-[14px]">
+                <span class="min-w-0 flex-1">
+                  {dd().extra!.title}
+                  <span class="block text-[13px] text-muted-foreground">в чеке {formatUZS(dd().extra!.amount)} — возвращается вместе с блюдами, в той же доле</span>
+                </span>
+                <b class="tabular-nums">{service() > 0 ? formatUZS(service()) : ''}</b>
+              </div>
+            </Show>
             <Show when={!dd().blocker && !props.readOnly}>
               <Field label="Как отдать деньги">
                 <Segmented

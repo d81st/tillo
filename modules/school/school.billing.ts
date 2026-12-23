@@ -77,29 +77,32 @@ interface EnrollmentRow {
   left_on: string | null;
   days: number[];
   started_on: string;
+  accrued_to: string | null;
 }
 
 /**
  * Довести начисления до текущего месяца включительно: по каждой записи — строка на каждый месяц, где ученик
  * застал занятия. Уже записанное не трогается (ON CONFLICT), поэтому вызов безопасно повторять.
+ * Разобранные прошлые месяцы помнит accrued_to: новое расписание группы их не касается, а показ денег не пересчитывает годы заново.
  * enrollmentIds — только эти записи (после записи, ухода); без него — все записи бизнеса.
  */
 export async function accrue(db: Db, today: string, enrollmentIds?: number[]): Promise<void> {
   const { rows } = await db.query<EnrollmentRow>(
-    `SELECT e.id, e.monthly_price, e.joined_on::text, e.left_on::text, g.days, g.started_on::text
+    `SELECT e.id, e.monthly_price, e.joined_on::text, e.left_on::text, g.days, g.started_on::text, e.accrued_to::text
      FROM school_enrollments e JOIN school_groups g ON g.id = e.group_id
      WHERE ($1::int[] IS NULL OR e.id = ANY($1))
        AND e.joined_on <= $2::date
-       -- Ушедших давно не пересматриваем: их начисления уже записаны
-       AND (e.left_on IS NULL OR e.left_on >= date_trunc('month', $2::date) - interval '1 month'
-            OR $1::int[] IS NOT NULL)`,
-    [enrollmentIds ?? null, today],
+       AND (e.accrued_to IS NULL OR (
+         (e.left_on IS NULL OR e.left_on >= e.accrued_to)
+         -- Ушедшему в этом месяце уже всё посчитано: новое расписание группы — не его
+         AND (e.accrued_to < $3::date OR (e.left_on IS NULL AND NOT EXISTS (SELECT 1 FROM school_charges c WHERE c.enrollment_id = e.id AND c.month = $3::date)))))`,
+    [enrollmentIds ?? null, today, monthBounds(today).first],
   );
   const values: Array<string | number> = [];
   const tuples: string[] = [];
   for (const e of rows) {
     const until = e.left_on && e.left_on < today ? e.left_on : today;
-    for (const month of monthsBetween(e.joined_on, until)) {
+    for (const month of monthsBetween(e.accrued_to && e.accrued_to > e.joined_on ? e.accrued_to : e.joined_on, until)) {
       const c = monthCharge(Number(e.monthly_price), { days: e.days, startedOn: e.started_on }, { joinedOn: e.joined_on, leftOn: e.left_on }, month);
       if (!c) continue;
       const i = values.length;
@@ -114,34 +117,51 @@ export async function accrue(db: Db, today: string, enrollmentIds?: number[]): P
     const renumbered = part.map((_, j) => `($${j * 5 + 1}::int, $${j * 5 + 2}::date, $${j * 5 + 3}::bigint, $${j * 5 + 4}::int, $${j * 5 + 5}::int)`);
     await db.query(
       `INSERT INTO school_charges (enrollment_id, month, amount, lessons, total_lessons)
-       VALUES ${renumbered.join(', ')}
+       SELECT v.* FROM (VALUES ${renumbered.join(', ')}) AS v (id, month, amount, lessons, total)
+       -- Ученика как раз отчисляют на другой кассе: ждём и начисляем только по месяц ухода
+       JOIN school_enrollments e ON e.id = v.id WHERE e.left_on IS NULL OR e.left_on >= v.month FOR SHARE OF e
        ON CONFLICT (enrollment_id, month) DO NOTHING`,
       params,
     );
   }
+  const month = monthBounds(today).first;
+  const seen = rows.filter((e) => e.accrued_to !== month).map((e) => e.id);
+  if (seen.length) await db.query('UPDATE school_enrollments SET accrued_to = $2 WHERE id = ANY($1) AND (accrued_to IS NULL OR accrued_to < $2)', [seen, month]);
 }
 
 /**
- * Пересчитать начисления записи после ухода или правки цены: не изменённые вручную месяцы — заново,
- * месяцы после ухода — удалить. Вызывается внутри транзакции изменения.
+ * Ученик ушёл: месяцы после ухода — убрать, месяц ухода — по доле занятий. Прошлые месяцы остаются как были начислены:
+ * цена и расписание с тех пор могли поменяться. Изменённое вручную не трогаем. Вызывается внутри транзакции ухода.
  */
-export async function recalcEnrollment(db: Db, enrollmentId: number, today: string): Promise<void> {
+export async function trimAfterLeave(db: Db, enrollmentId: number, today: string): Promise<void> {
   const { rows } = await db.query<EnrollmentRow>(
     `SELECT e.id, e.monthly_price, e.joined_on::text, e.left_on::text, g.days, g.started_on::text
      FROM school_enrollments e JOIN school_groups g ON g.id = e.group_id WHERE e.id = $1`,
     [enrollmentId],
   );
   const e = rows[0];
-  if (!e) return;
-  const charges = await db.query<{ id: number; month: string; manual: boolean }>(
-    'SELECT id, month::text, manual FROM school_charges WHERE enrollment_id = $1',
-    [enrollmentId],
+  if (!e?.left_on) return;
+  const last = monthBounds(e.left_on).first;
+  await db.query('DELETE FROM school_charges WHERE enrollment_id = $1 AND month > $2 AND NOT manual', [enrollmentId, last]);
+  const { rows: charges } = await db.query<{ id: number; amount: string; lessons: number }>(
+    'SELECT id, amount, lessons FROM school_charges WHERE enrollment_id = $1 AND month = $2 AND NOT manual',
+    [enrollmentId, last],
   );
-  for (const ch of charges.rows) {
-    if (ch.manual) continue;
-    const c = monthCharge(Number(e.monthly_price), { days: e.days, startedOn: e.started_on }, { joinedOn: e.joined_on, leftOn: e.left_on }, ch.month);
-    if (!c) await db.query('DELETE FROM school_charges WHERE id = $1', [ch.id]);
-    else await db.query('UPDATE school_charges SET amount = $2, lessons = $3, total_lessons = $4 WHERE id = $1', [ch.id, c.amount, c.lessons, c.totalLessons]);
+  const ch = charges[0];
+  if (!ch) return;
+  const group = { days: e.days, startedOn: e.started_on };
+  const c = monthCharge(Number(e.monthly_price), group, { joinedOn: e.joined_on, leftOn: e.left_on }, last);
+  if (last < monthBounds(today).first) {
+    // Ушёл задним числом. Цена того месяца — в его начислении (нынешняя могла стать другой), а расписание могло поменяться —
+    // поэтому долю месяца до ухода берём по одному и тому же календарю и на неё умножаем начисленное
+    const whole = monthCharge(0, group, { joinedOn: e.joined_on, leftOn: null }, last)?.lessons ?? 0;
+    const caught = c?.lessons ?? 0;
+    if (caught === whole) return;
+    if (caught > 0) {
+      const amount = Math.round((Number(ch.amount) * caught) / whole / 100) * 100;
+      return void (await db.query('UPDATE school_charges SET amount = $2, lessons = $3 WHERE id = $1', [ch.id, amount, Math.max(1, Math.round((ch.lessons * caught) / whole))]));
+    }
   }
-  await accrue(db, today, [enrollmentId]);
+  if (!c) return void (await db.query('DELETE FROM school_charges WHERE id = $1', [ch.id]));
+  await db.query('UPDATE school_charges SET amount = $2, lessons = $3, total_lessons = $4 WHERE id = $1', [ch.id, c.amount, c.lessons, c.totalLessons]);
 }

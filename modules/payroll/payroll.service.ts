@@ -41,13 +41,15 @@ export async function payroll(month: string, onlyUserId?: number): Promise<Payro
        SELECT master_id AS uid, COUNT(*)::int AS n, COALESCE(SUM(commission_amount), 0)::bigint AS c FROM visits
        WHERE status = 'done' AND finished_at >= $1 AND finished_at < $2 AND master_id IS NOT NULL GROUP BY 1
      ), t AS (
-       -- Учебный центр: процент с оплат обучения групп учителя (возвраты вычитаются) и плата за проведённые занятия
+       -- Учебный центр: процент с оплат обучения групп учителя (возвраты вычитаются) и плата за проведённые занятия.
+       -- Учитель и ставка группы — какими были в этом месяце
        SELECT uid, SUM(c)::bigint AS c, SUM(n)::int AS n FROM (
-         SELECT g.teacher_id AS uid, ROUND(SUM(p.amount) * g.pay_value / 100.0) AS c, 0 AS n
-         FROM payments p JOIN school_enrollments en ON p.ref_type = 'school_enrollment' AND en.id = p.ref_id JOIN school_groups g ON g.id = en.group_id
+         SELECT gp.teacher_id AS uid, ROUND(SUM(p.amount) * gp.pay_value / 100.0) AS c, 0 AS n
+         FROM payments p JOIN school_enrollments en ON p.ref_type = 'school_enrollment' AND en.id = p.ref_id
+         JOIN LATERAL (SELECT h.group_id, h.teacher_id, h.pay_kind, h.pay_value FROM school_group_pay h WHERE h.group_id = en.group_id AND h.month <= $3::date ORDER BY h.month DESC LIMIT 1) gp ON TRUE
          WHERE p.source = 'tuition' AND p.voided_at IS NULL AND p.created_at >= $1 AND p.created_at < $2
-           AND g.pay_kind = 'percent' AND g.teacher_id IS NOT NULL
-         GROUP BY g.id, g.teacher_id, g.pay_value
+           AND gp.pay_kind = 'percent' AND gp.teacher_id IS NOT NULL
+         GROUP BY gp.group_id, gp.teacher_id, gp.pay_value
          UNION ALL
          SELECT l.teacher_id, SUM(l.pay), COUNT(*)
          FROM school_lessons l

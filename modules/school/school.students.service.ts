@@ -1,6 +1,6 @@
 import type { z } from 'zod';
 import { audit, type AuthUser, businessDayRange, changed, type Db, HttpError, likeContains, normalizePhone, num, payBack, pool, query, requireOpenShift, settle, todayInBusinessTz, withTx } from '@hub/kit';
-import { accrue, monthBounds, recalcEnrollment } from './school.billing.js';
+import { accrue, monthBounds, trimAfterLeave } from './school.billing.js';
 import type { chargeEditSchema, enrollSchema, enrollmentEditSchema, paySchema, refundSchema, studentSchema } from './school.schema.js';
 import type { Debtor, EnrollmentShort, EnrollmentView, Mark, SchoolSummary, StudentCard, StudentRow } from './school.types.js';
 
@@ -95,8 +95,9 @@ export async function leave(id: number, leftOn: string, userId: number) {
     const e = await lockEnrollment(db, id);
     if (e.left_on) throw new HttpError(409, 'Ученик уже ушёл из этой группы', 'ALREADY_LEFT');
     if (leftOn < e.joined_on) throw new HttpError(400, 'Дата ухода раньше даты прихода', 'VALIDATION', 'leftOn');
+    await accrue(db, todayInBusinessTz(), [id]);
     await db.query('UPDATE school_enrollments SET left_on = $2 WHERE id = $1', [id, leftOn]);
-    await recalcEnrollment(db, id, todayInBusinessTz());
+    await trimAfterLeave(db, id, todayInBusinessTz());
     await audit(db, userId, 'school.leave', 'school_enrollment', id, null, { leftOn });
     return { balance: await balanceOf(db, id) };
   });
@@ -108,8 +109,10 @@ export async function editEnrollment(id: number, d: z.infer<typeof enrollmentEdi
     const e = await lockEnrollment(db, id);
     if (d.note !== undefined) await db.query('UPDATE school_enrollments SET note = $2 WHERE id = $1', [id, d.note]);
     if (d.monthlyPrice !== undefined && d.monthlyPrice !== num(e.monthly_price)) {
-      await db.query('UPDATE school_enrollments SET monthly_price = $2 WHERE id = $1', [id, d.monthlyPrice]);
       const today = todayInBusinessTz();
+      // Прошлые месяцы, до которых ещё не дошла очередь, — по прежней цене
+      await accrue(db, today, [id]);
+      await db.query('UPDATE school_enrollments SET monthly_price = $2 WHERE id = $1', [id, d.monthlyPrice]);
       const from = monthBounds(today).first;
       await db.query('DELETE FROM school_charges WHERE enrollment_id = $1 AND month >= $2 AND NOT manual', [id, from]);
       await accrue(db, today, [id]);
@@ -157,6 +160,10 @@ export async function refund(id: number, d: z.infer<typeof refundSchema>, user: 
 /** Начисление за месяц вручную (болел, скидка на месяц): пересчёт его больше не трогает */
 export async function editCharge(chargeId: number, d: z.infer<typeof chargeEditSchema>, userId: number) {
   return withTx(async (db) => {
+    const whose = await db.query<{ enrollment_id: number }>('SELECT enrollment_id FROM school_charges WHERE id = $1', [chargeId]);
+    if (!whose.rows[0]) throw new HttpError(404, 'Начисление не найдено');
+    // Очередь — по записи, как у оплаты и возврата: иначе вернут переплату, которой уже нет
+    await lockEnrollment(db, whose.rows[0].enrollment_id);
     const old = await db.query('SELECT enrollment_id, amount, note FROM school_charges WHERE id = $1 FOR UPDATE', [chargeId]);
     if (!old.rows[0]) throw new HttpError(404, 'Начисление не найдено');
     await db.query('UPDATE school_charges SET amount = $2, note = $3, manual = true, changed_by = $4 WHERE id = $1', [chargeId, d.amount, d.note, userId]);

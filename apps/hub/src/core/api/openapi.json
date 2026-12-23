@@ -7724,6 +7724,33 @@
            "type": "number",
            "description": "Больше этого деньгами не вернуть: по чеку в долг, который списали, клиент заплатил не всё"
           },
+          "extra": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "object",
+             "properties": {
+              "title": {
+               "type": "string"
+              },
+              "amount": {
+               "type": "number"
+              },
+              "refunded": {
+               "type": "number"
+              }
+             },
+             "required": [
+              "title",
+              "amount",
+              "refunded"
+             ]
+            }
+           ],
+           "description": "Обслуживание: возвращается вместе с блюдами, в той же доле"
+          },
           "blocker": {
            "anyOf": [
             {
@@ -7795,6 +7822,7 @@
           "total",
           "paymentMethod",
           "refundable",
+          "extra",
           "blocker",
           "items",
           "returns"
@@ -7906,6 +7934,9 @@
           "money": {
            "type": "number"
           },
+          "service": {
+           "type": "number"
+          },
           "method": {
            "enum": [
             "card",
@@ -7917,6 +7948,7 @@
           "id",
           "total",
           "money",
+          "service",
           "method"
          ]
         }

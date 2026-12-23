@@ -76,7 +76,11 @@ export async function queueSettlementReceipt(
   let lines: FiscalLine[] = [];
   if (a.source === 'sale' && a.saleId) {
     lines = await saleLines(db, a.saleId, cfg.settings.goodsIkpu);
-    if (lines.reduce((s, l) => s + l.amount, 0) !== total) lines = [];
+    const goods = lines.reduce((s, l) => s + l.amount, 0);
+    // Чек кафе больше суммы блюд на обслуживание: оно — своей строкой, а не «Покупка» вместо всех блюд
+    const { rows } = await db.query<{ total: string }>('SELECT total FROM sales WHERE id = $1', [a.saleId]);
+    if (total === num(rows[0]?.total) && total > goods) lines.push({ name: 'Обслуживание', ikpu: cfg.settings.serviceIkpu, qty: 1, price: total - goods, amount: total - goods });
+    else if (goods !== total) lines = [];
   }
   if (lines.length === 0) lines = [{ name: title, ikpu: cfg.settings.serviceIkpu, qty: 1, price: total, amount: total }];
   const { rows } = await db.query<{ id: number }>(
@@ -105,8 +109,8 @@ export async function queueSaleRefund(
       await db.query(`UPDATE fiscal_receipts SET status = 'cancelled', error = 'Чек продажи удалён до отправки' WHERE id = $1`, [r.id]);
       continue;
     }
-    // ИКПУ возвращённых позиций — как в исходном чеке
-    const lines = (a.lines ?? r.lines).map((l) => ({ ...l, ikpu: l.ikpu || r.lines.find((x) => x.name === l.name)?.ikpu || '' }));
+    // ИКПУ возвращённых позиций — как в исходном чеке; он был пробит одной строкой — её код
+    const lines = (a.lines ?? r.lines).map((l) => ({ ...l, ikpu: l.ikpu || r.lines.find((x) => x.name === l.name)?.ikpu || r.lines[0]?.ikpu || '' }));
     const total = lines.reduce((s, l) => s + l.amount, 0);
     if (total <= 0) continue;
     // Отмена всего чека — теми же способами, что и оплата; частичный возврат — способом возврата

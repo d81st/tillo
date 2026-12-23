@@ -3,20 +3,22 @@ import { pool, type RpcFailure } from './kit.js';
 import { random } from './evening.js';
 import { newBusiness, type Rpc } from './money.kit.js';
 
-/** Случайный день кафе, магазина, гостиницы и салона (учебник, глава 62): своя бухгалтерия рядом с кассой, как в evening.ts */
+/** Случайный день кафе, магазина, гостиницы, салона, учебного центра и турниров (учебник, главы 62 и 66): своя бухгалтерия рядом с кассой, как в evening.ts */
 
-export type Trade = 'cafe' | 'shop' | 'hotel' | 'salon';
+export type Trade = 'cafe' | 'shop' | 'hotel' | 'salon' | 'school' | 'tournaments';
 type Method = 'cash' | 'card';
 const MODULES: Record<Trade, string[]> = {
   cafe: ['bar', 'shifts', 'debts', 'expenses', 'cafe'],
   shop: ['bar', 'shifts', 'debts', 'expenses', 'shop'],
   hotel: ['bar', 'shifts', 'debts', 'expenses', 'hotel'],
   salon: ['bar', 'shifts', 'debts', 'expenses', 'salon'],
+  school: ['bar', 'shifts', 'debts', 'expenses', 'school'],
+  tournaments: ['bar', 'shifts', 'debts', 'expenses', 'stations'],
 };
 
 export async function tradeDay(trade: Trade, seed: number, steps: number): Promise<Record<string, number>> {
   const r = random(seed);
-  const t = await newBusiness(MODULES[trade], trade);
+  const t = await newBusiness(MODULES[trade], trade === 'tournaments' ? 'game_club' : trade);
   await t.owner.settings.saveBusiness({ name: 'День', phone: '', address: '', openTime: '10:00', closeTime: '02:00', creditLimitNormal: 1_000_000_000, creditLimitReliable: 1_000_000_000 });
   await t.owner.loyalty.saveSettings({ on: true, earnPct: 5, maxRedeemPct: 50 });
   const tills: Rpc[] = [t.a, t.b, t.admin];
@@ -73,6 +75,11 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
       if (info.blocker || !free.length) return false;
       const items = free.map((i) => ({ i, qty: r.int(1, i.qty - i.returnedQty) }));
       const x = await by.sales.createReturn({ id, items: items.map(({ i, qty }) => ({ saleItemId: i.id, qty, restock: true })), method, reason: 'не то' });
+      // Вернули всё — вернулся весь чек кафе, вместе с обслуживанием; часть — в той же доле. В чеке гостиницы товары — только часть
+      const back = (await pool.query(`SELECT s.total, (SELECT SUM(amount) FROM sale_items WHERE sale_id = s.id) AS goods, (SELECT SUM(total) FROM sale_returns WHERE sale_id = s.id) AS returned,
+        (SELECT SUM(ri.amount) FROM sale_return_items ri JOIN sale_returns sr ON sr.id = ri.return_id WHERE sr.sale_id = s.id) AS items FROM sales s WHERE s.id = $1`, [id])).rows[0];
+      const whole = Number(trade === 'hotel' ? back.goods : back.total);
+      assert.equal(Number(back.returned), Number(back.goods) ? Math.round((whole * Number(back.items)) / Number(back.goods)) : 0, `возврат по чеку ${id}`);
       take(method, -x.money);
       revenue -= x.total;
       for (const { i, qty } of items) add(stock, i.productId, qty);
@@ -122,6 +129,8 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
 
   /* ---------- Дело отрасли ---------- */
   const own: Record<string, () => Promise<unknown>> = {};
+  /** Своя сверка отрасли — после каждого шага */
+  let check: (same: (what: string, got: number, want: number) => void) => Promise<void> = async () => {};
   if (trade === 'cafe') {
     await t.owner.cafe.settings.save({ servicePct: 12 });
     const tables: number[] = [];
@@ -326,6 +335,223 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
     };
   }
 
+  if (trade === 'school') {
+    const today = new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
+    const shift = (d: string, n: number) => new Date(Date.parse(`${d}T00:00:00Z`) + n * 86_400_000).toISOString().slice(0, 10);
+    const now = today.slice(0, 7);
+    const teachers = (await t.owner.users.list()).users.filter((u) => u.role === 'operator').map((u) => u.id);
+    const course = (await t.owner.school.courses.save({ name: 'Английский', monthlyPrice: 400_000 })).id;
+    interface Group { id: number; days: number[]; teacherId: number; percent: number }
+    interface Pupil { id: number; group: Group; joined: string; left?: string; price: number; charges: Map<string, { amount: number; lessons: number; manual: boolean }>; paid: number }
+    const groups: Group[] = [];
+    const pupils: Pupil[] = [];
+    const earned = new Map<number, number>();
+    const start = shift(today, -200);
+    const groupInput = (g: Group) => ({ courseId: course, name: `Группа ${g.id || groups.length + 1}`, teacherId: g.teacherId, days: g.days, startsAt: '10:00', durationMin: 60, payKind: 'percent' as const, payValue: g.percent, startedOn: start });
+    /** Занятий с from по to — считаем по календарю заново, а не функцией сервера */
+    const lessons = (g: Group, from: string, to: string) => {
+      let n = 0;
+      for (let d = from; d <= to; d = shift(d, 1)) if (g.days.includes((new Date(`${d}T00:00:00Z`).getUTCDay() + 6) % 7)) n++;
+      return n;
+    };
+    const lastDay = (m: string) => shift(`${shift(`${m}-01`, 32).slice(0, 7)}-01`, -1);
+    const monthOf = (p: Pupil, m: string) => {
+      const [a, b] = [`${m}-01` < start ? start : `${m}-01`, lastDay(m)];
+      const all = lessons(p.group, a, b);
+      const mine = lessons(p.group, p.joined > a ? p.joined : a, p.left && p.left < b ? p.left : b);
+      return mine === 0 ? null : { lessons: mine, amount: mine === all ? p.price : Math.round((p.price * mine) / all / 100) * 100, manual: false };
+    };
+    const charge = (p: Pupil, m: string) => {
+      const c = monthOf(p, m);
+      if (c) p.charges.set(m, c);
+      else p.charges.delete(m);
+    };
+    const balance = (p: Pupil) => p.paid - [...p.charges.values()].reduce((s, c) => s + c.amount, 0);
+    // Процент учителю: сумма оплат каждой группы × ставка, как если бы её посчитали на бумаге в конце месяца
+    const paidTo = new Map<Group, number>();
+    own.группа = async () => {
+      if (groups.length >= 3) {
+        const g = r.pick(groups);
+        const next = { ...g, days: r.pick([[0, 2, 4], [1, 3], [0, 1, 2, 3, 4, 5]]), percent: r.pick([30, 45]), teacherId: r.pick(teachers) };
+        next.days = g.days[0] === next.days[0] ? g.days : next.days;
+        await t.owner.school.groups.save({ id: g.id, ...groupInput(next), startsAt: `${10 + groups.indexOf(g) * 2}:00` });
+        Object.assign(g, next);
+        // Кто в этом месяце ещё не застал занятий — мог застать по новому расписанию
+        for (const p of pupils) if (p.group === g && !p.charges.has(now) && !p.left) charge(p, now);
+        return;
+      }
+      const g: Group = { id: 0, days: r.pick([[0, 2, 4], [1, 3, 5]]), teacherId: r.pick(teachers), percent: 40 };
+      g.id = (await t.owner.school.groups.save({ ...groupInput(g), startsAt: `${10 + groups.length * 2}:00` })).id;
+      groups.push(g);
+    };
+    own.ученик = async () => {
+      const g = r.pick(groups);
+      if (!g || pupils.length > 12) return false;
+      const joined = shift(today, -r.int(0, 100));
+      const price = r.pick([400_000, 333_300]);
+      const { enrollmentId } = await t.admin.school.enrollments.create({ groupId: g.id, student: { name: `Ученик ${pupils.length}` }, joinedOn: joined, monthlyPrice: price });
+      const p: Pupil = { id: enrollmentId, group: g, joined, price, charges: new Map(), paid: 0 };
+      for (let m = joined.slice(0, 7); m <= now; m = shift(`${m}-01`, 32).slice(0, 7)) charge(p, m);
+      pupils.push(p);
+    };
+    own.оплата = async () => {
+      const p = r.pick(pupils);
+      if (!p) return false;
+      const [a, b] = [r.int(1, 500_000), r.chance(0.3) ? r.int(1, 100_000) : 0];
+      await r.pick(tills).school.enrollments.pay({ id: p.id, payments: [{ method: 'cash', amount: a }, ...(b ? [{ method: 'card' as const, amount: b }] : [])] });
+      take('cash', a);
+      take('card', b);
+      p.paid += a + b;
+      paidTo.set(p.group, (paidTo.get(p.group) ?? 0) + a + b);
+      revenue += a + b;
+    };
+    own['вернуть переплату'] = async () => {
+      const p = r.pick(pupils.filter((x) => balance(x) > 0));
+      if (!p) return false;
+      const [amount, method] = [r.int(1, balance(p)), r.pick(['cash', 'card'] as const)];
+      await t.admin.school.enrollments.refund({ id: p.id, amount, method });
+      take(method, -amount);
+      p.paid -= amount;
+      paidTo.set(p.group, paidTo.get(p.group)! - amount);
+      revenue -= amount;
+    };
+    own.цена = async () => {
+      const p = r.pick(pupils.filter((x) => !x.left));
+      if (!p) return false;
+      p.price = r.pick([200_000, 450_000, 511_100].filter((x) => x !== p.price));
+      await t.admin.school.enrollments.save({ id: p.id, monthlyPrice: p.price });
+      if (!p.charges.get(now)?.manual) charge(p, now);
+    };
+    own['начисление вручную'] = async () => {
+      const p = r.pick(pupils.filter((x) => x.charges.size));
+      if (!p) return false;
+      const m = r.pick([...p.charges.keys()]);
+      const card = await t.admin.school.students.card({ id: Number((await pool.query('SELECT customer_id FROM school_enrollments WHERE id = $1', [p.id])).rows[0].customer_id) });
+      const row = card.enrollments[0].charges.find((c) => c.month === m)!;
+      const amount = r.int(0, 400_000);
+      await t.admin.school.enrollments.editCharge({ id: row.id, amount, note: 'болел' });
+      p.charges.set(m, { ...p.charges.get(m)!, amount, manual: true });
+    };
+    own.уход = async () => {
+      const p = r.pick(pupils.filter((x) => !x.left));
+      if (!p || r.chance(0.5)) return false;
+      const days = Math.round((Date.parse(today) - Date.parse(p.joined)) / 86_400_000);
+      p.left = shift(p.joined, r.int(0, days));
+      await t.admin.school.enrollments.leave({ id: p.id, leftOn: p.left });
+      const m = p.left.slice(0, 7);
+      for (const [k, c] of p.charges) if (k > m && !c.manual) p.charges.delete(k);
+      const old = p.charges.get(m);
+      if (!old || old.manual) return;
+      if (m === now) return charge(p, m);
+      // Прошлый месяц — доля от того, что было начислено тогда; этот — по нынешней цене
+      const [caught, whole] = [monthOf(p, m)?.lessons ?? 0, monthOf({ ...p, left: undefined }, m)?.lessons ?? 0];
+      if (caught === whole) return;
+      if (!caught) p.charges.delete(m);
+      else p.charges.set(m, { ...old, amount: Math.round((old.amount * caught) / whole / 100) * 100 });
+    };
+    check = async (same) => {
+      const owe = (await t.owner.school.students.debtors()).reduce((s, d) => s + d.debt, 0);
+      for (const p of pupils) {
+        const b = (await pool.query(`SELECT COALESCE((SELECT SUM(amount) FROM payments WHERE ref_type = 'school_enrollment' AND ref_id = $1), 0) - COALESCE((SELECT SUM(amount) FROM school_charges WHERE enrollment_id = $1), 0) AS b`, [p.id])).rows[0].b;
+        same(`баланс ученика ${p.id} (${p.joined}…${p.left ?? ''}, ${JSON.stringify([...p.charges])})`, Number(b), balance(p));
+      }
+      same('должны за обучение', owe, pupils.reduce((s, p) => s + Math.max(0, -balance(p)), 0));
+      earned.clear();
+      for (const [g, n] of paidTo) add(earned, g.teacherId, Math.round((n * g.percent) / 100));
+      for (const row of (await t.owner.payroll.list({})).rows) same(`процент учителя ${row.name}`, row.commission, earned.get(row.userId) ?? 0);
+    };
+  }
+  if (trade === 'tournaments') {
+    interface Cup { id: number; fee: number; teams: Map<number, boolean>; state: 'open' | 'run' | 'over'; fees: number; prizes: number }
+    const cups: Cup[] = [];
+    let n = 0;
+    const live = () => cups.filter((c) => c.state === 'open');
+    own.турнир = async () => {
+      if (live().length > 2) return false;
+      const fee = r.pick([0, 25_000, 33_333]);
+      const x = await t.owner.club.tournaments.save({ name: `Кубок ${++n}`, entryFee: fee, startsAt: new Date(Date.now() + 3_600_000).toISOString() });
+      cups.push({ id: x.id, fee, teams: new Map(), state: 'open', fees: 0, prizes: 0 });
+    };
+    own.участник = async () => {
+      const c = r.pick(live());
+      if (!c) return false;
+      const paid = c.fee > 0 && r.chance(0.6);
+      const [method, part] = [r.pick(['cash', 'card'] as const), r.int(1, Math.max(1, c.fee - 1))];
+      const x = await r.pick(tills).club.tournaments.saveTeam({ id: c.id, name: `Игрок ${++n}`, ...(paid ? { fee: { settlement: { payments: [{ method: 'cash', amount: part }] }, payRest: method } } : {}) });
+      c.teams.set(Math.max(...x.teams.map((q) => q.id)), paid);
+      if (!paid) return;
+      take('cash', part);
+      take(method, c.fee - part);
+      c.fees += c.fee;
+      revenue += c.fee;
+    };
+    const collect = async (c: Cup | undefined) => {
+      const debtors = c?.fee ? [...c.teams].filter(([, p]) => !p).map(([k]) => k) : [];
+      if (!c || !debtors.length) return false;
+      for (const team of debtors) {
+        const method = r.pick(['cash', 'card'] as const);
+        await r.pick(tills).club.tournaments.payFee({ id: c.id, teamId: team, payRest: method });
+        c.teams.set(team, true);
+        c.fees += c.fee;
+        take(method, c.fee);
+        revenue += c.fee;
+      }
+      return true;
+    };
+    own.взнос = () => collect(r.pick(live().filter((q) => q.fee > 0)));
+    own.снять = async () => {
+      const c = r.pick(live().filter((q) => q.teams.size));
+      if (!c || r.chance(0.5)) return false;
+      const [team, paid] = r.pick([...c.teams]);
+      const [refund, refundMethod] = [r.chance(0.8), r.pick(['cash', 'card'] as const)];
+      await t.admin.club.tournaments.withdraw({ id: c.id, teamId: team, reason: 'не придёт', refund, refundMethod });
+      c.teams.delete(team);
+      if (!paid || !refund) return;
+      c.fees -= c.fee;
+      take(refundMethod, -c.fee);
+      revenue -= c.fee;
+    };
+    own.старт = async () => {
+      const c = r.pick(live().filter((q) => q.teams.size >= 2));
+      if (!c) return false;
+      await collect(c);
+      await t.admin.club.tournaments.start({ id: c.id });
+      c.state = 'run';
+    };
+    own.матч = async () => {
+      const c = r.pick(cups.filter((q) => q.state === 'run'));
+      if (!c) return false;
+      const m = r.pick((await t.owner.club.tournaments.get({ id: c.id })).matches.filter((q) => q.team1Id && q.team2Id && !q.winnerId));
+      if (!m) return false;
+      const x = await t.admin.club.tournaments.saveResult({ id: c.id, matchId: m.id, score1: r.int(3, 9), score2: r.int(0, 2) });
+      if (x.status === 'finished') c.state = 'over';
+    };
+    own.приз = async () => {
+      const c = r.pick(cups.filter((q) => q.state !== 'open' && q.fees >= 0));
+      if (!c) return false;
+      const [amount, method] = [r.int(1, 40_000), r.pick(['cash', 'card'] as const)];
+      await r.pick(tills).club.tournaments.payPrize({ id: c.id, teamId: r.pick([...c.teams.keys()]), amount, method });
+      c.prizes += amount;
+      if (method === 'cash') cash -= amount;
+    };
+    own['отменить турнир'] = async () => {
+      const c = r.pick(cups.filter((q) => q.state !== 'over'));
+      if (!c || r.chance(0.8)) return false;
+      const refundMethod = r.pick(['cash', 'card'] as const);
+      await t.admin.club.tournaments.cancel({ id: c.id, reason: 'мало людей', refundMethod });
+      take(refundMethod, -c.fees);
+      revenue -= c.fees;
+      cups.splice(cups.indexOf(c), 1);
+    };
+    check = async (same) => {
+      for (const x of await t.owner.club.tournaments.list()) {
+        const c = cups.find((q) => q.id === x.id);
+        same(`«${x.name}»: взносы`, x.feesCollected, c?.fees ?? 0);
+        if (c) same(`«${x.name}»: призы`, x.prizesPaid, c.prizes);
+      }
+    };
+  }
+
   const acts = { ...common, ...own };
   const names = [...Object.keys(common), ...Object.keys(own), ...Object.keys(own), ...Object.keys(own)];
   for (let n = 0; n < steps; n++) {
@@ -359,6 +585,7 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
       same(`долг клиента ${p}`, (await t.owner.debts.ledger({ id: p })).remaining, debt.get(p)!);
       same(`баллы клиента ${p}`, (await t.owner.loyalty.customer({ id: p })).balance, points.get(p)!);
     }
+    await check(same);
     for (const p of await t.owner.products.list()) same(`остаток «${p.name}»`, p.stockQty, stock.get(p.id)!);
   }
   // Пустая проверка ничего не проверяет: каждое дело отрасли должно было случиться
