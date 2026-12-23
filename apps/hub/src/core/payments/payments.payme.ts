@@ -136,9 +136,11 @@ export async function paymeNotify(a: NotificationInput): Promise<NotificationRep
         await expire(o);
         return fail(rpcId, E.cantPerform);
       }
+      // Пока гость подтверждал, кассир отменил QR: отказ — и Payme не спишет деньги (ответили бы «принято» — они пропали бы у всех на глазах)
+      if (o.status === 'cancelled' || o.status === 'failed') return fail(rpcId, E.cantPerform);
       const next = { ...s, state: 2, perform_time: now };
       // Деньги списаны у гостя — заявка оплачена (даже если ссылка уже истекла: гость заплатил на самом деле)
-      await a.store.markPaid(o.id, next);
+      if (!(await a.store.markPaid(o.id, next))) return fail(rpcId, E.cantPerform);
       return ok(rpcId, { transaction: String(o.id), perform_time: now, state: 2 });
     }
 
@@ -147,9 +149,14 @@ export async function paymeNotify(a: NotificationInput): Promise<NotificationRep
       if (!o) return fail(rpcId, E.notFound);
       const s = stateOf(o);
       if (s.state === -1 || s.state === -2) return ok(rpcId, { transaction: String(o.id), cancel_time: s.cancel_time, state: s.state });
-      // Проведённую оплату не отменяем: деньги уже зачислены гостю на баланс или учтены в расчёте.
-      // Возврат делает клуб сам — через кассу
-      if (s.state === 2) return fail(rpcId, E.cantCancel);
+      if (s.state === 2) {
+        // Деньги зачислены гостю на баланс или учтены в расчёте — возврат делает клуб сам, через кассу
+        if (await a.store.bound(o.id)) return fail(rpcId, E.cantCancel);
+        // Оплачено, но ни в один расчёт не попало (чек удалили, гость передумал) — клуб возвращает деньги в кабинете Payme
+        const back = { ...s, state: -2, cancel_time: now, reason: Number(p.reason) || null };
+        await a.store.markCancelled(o.id, 'Payme вернул деньги гостю', back);
+        return ok(rpcId, { transaction: String(o.id), cancel_time: now, state: -2 });
+      }
       const next = { ...s, state: -1, cancel_time: now, reason: Number(p.reason) || null };
       await a.store.markCancelled(o.id, `Payme отменил оплату (причина ${p.reason ?? '—'})`, next);
       return ok(rpcId, { transaction: String(o.id), cancel_time: now, state: -1 });

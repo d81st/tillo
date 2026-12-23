@@ -42,7 +42,7 @@ export { businessLocalNow, inWindow, minutesUntil, timeToMinutes, todayInBusines
 // Оплата: способы, расчёт (деньги, долг, предоплата), клиент по ссылке или новый, телефон, баллы лояльности
 /** Возвратные чеки в налоговую: отмена услуги и отмена погашения долга */
 export { queueDebtPaymentVoid, queueRefund } from './core/lib/fiscal.js';
-export { methodLabel, payBack, paymentPartSchema, settle, settlementSchema } from './core/lib/settlement.js';
+export { moneyBack, methodLabel, payBack, paymentPartSchema, settle, settlementSchema } from './core/lib/settlement.js';
 export { customerRefSchema, resolveCustomer } from './core/lib/customers.js';
 export { normalizePhone } from './core/lib/phone.js';
 export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints, undoLoyalty } from './core/lib/loyalty.js';

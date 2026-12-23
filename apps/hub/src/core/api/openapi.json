@@ -9029,6 +9029,145 @@
     }
    }
   },
+  "/payments/online/refunded": {
+   "post": {
+    "tags": [
+     "payments"
+    ],
+    "operationId": "payments.online.refunded",
+    "summary": "Отметить: деньги по не проведённой оплате вернули гостю",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Нужно любое из прав: settings.manage, sales.refund.",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+         },
+         "note": {
+          "default": "",
+          "type": "string",
+          "maxLength": 200
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "number"
+          },
+          "provider": {
+           "type": "string"
+          },
+          "test": {
+           "type": "boolean"
+          },
+          "status": {
+           "enum": [
+            "cancelled",
+            "expired",
+            "failed",
+            "paid",
+            "pending"
+           ]
+          },
+          "amount": {
+           "type": "number"
+          },
+          "description": {
+           "type": "string"
+          },
+          "payUrl": {
+           "type": "string"
+          },
+          "createdAt": {
+           "type": "string"
+          },
+          "expiresAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "paidAt": {
+           "anyOf": [
+            {
+             "type": "null"
+            },
+            {
+             "type": "string"
+            }
+           ]
+          },
+          "used": {
+           "type": "boolean",
+           "description": "Проведена в расчёте (оплата в смене)"
+          },
+          "voided": {
+           "type": "boolean",
+           "description": "Оплата, в которой её провели, потом аннулирована (чек удалён) — деньги гостю надо вернуть"
+          },
+          "createdBy": {
+           "type": "string"
+          }
+         },
+         "required": [
+          "id",
+          "provider",
+          "test",
+          "status",
+          "amount",
+          "description",
+          "payUrl",
+          "createdAt",
+          "expiresAt",
+          "paidAt",
+          "used",
+          "voided",
+          "createdBy"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/reports/full": {
    "post": {
     "tags": [
@@ -16443,19 +16582,7 @@
            "type": "boolean"
           },
           "refunded": {
-           "type": "object",
-           "properties": {
-            "cash": {
-             "type": "number"
-            },
-            "card": {
-             "type": "number"
-            }
-           },
-           "required": [
-            "cash",
-            "card"
-           ]
+           "$ref": "#/components/schemas/MoneyBack"
           }
          },
          "required": [
@@ -19775,19 +19902,7 @@
            "type": "boolean"
           },
           "refunded": {
-           "type": "object",
-           "properties": {
-            "cash": {
-             "type": "number"
-            },
-            "card": {
-             "type": "number"
-            }
-           },
-           "required": [
-            "cash",
-            "card"
-           ]
+           "$ref": "#/components/schemas/MoneyBack"
           }
          },
          "required": [
@@ -22475,19 +22590,7 @@
          "type": "object",
          "properties": {
           "refunded": {
-           "type": "object",
-           "properties": {
-            "cash": {
-             "type": "number"
-            },
-            "card": {
-             "type": "number"
-            }
-           },
-           "required": [
-            "cash",
-            "card"
-           ]
+           "$ref": "#/components/schemas/MoneyBack"
           },
           "id": {
            "type": "number"
@@ -29761,6 +29864,25 @@
      "key",
      "label",
      "tab"
+    ]
+   },
+   "MoneyBack": {
+    "type": "object",
+    "properties": {
+     "cash": {
+      "type": "number"
+     },
+     "card": {
+      "type": "number"
+     },
+     "online": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "cash",
+     "card",
+     "online"
     ]
    },
    "NormItem": {

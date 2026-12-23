@@ -33,3 +33,6 @@ export const onlineListSchema = z.object({
 export const fiscalListSchema = z.object({
   status: z.enum(['all', 'pending', 'done', 'failed', 'cancelled']).optional().default('all'),
 });
+
+/** Деньги вернули гостю: чем и когда — для журнала */
+export const onlineRefundedSchema = z.object({ id: z.number().int().positive(), note: z.string().trim().max(200).optional().default('') });

@@ -5,7 +5,7 @@ import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Alert, Card, CardTitle, Input } from '../../../solid/components/ui/parts.solid';
 import { Badge, Button, Chips, EmptyState, Field, Skeleton, Switch, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError, useToast } from '../../../solid/shared/ui';
 import { resetOnlineConfig } from '../payments.config';
-import type { FiscalReceipt, IntegrationView, ProviderInfo } from '../payments.types';
+import type { FiscalReceipt, IntegrationView, OnlinePayment, ProviderInfo } from '../payments.types';
 import { rpc } from '@/shared/rpc';
 
 type Kind = 'online' | 'fiscal';
@@ -223,10 +223,21 @@ function Receipts() {
   );
 }
 
-/** Оплачено по QR, но в расчёт не попало (кассир закрыл окно) или чек потом удалили — деньги надо вернуть или провести */
+/** Оплачено по QR, но в расчёт не попало (кассир закрыл окно) или расчёт потом отменили — деньги надо провести или вернуть */
 function UnusedOnline() {
   const list = createLiveQuery({ fetch: () => rpc.payments.online.list({ state: 'unused' }), topics: ['online-payments', ...MONEY_TOPICS], pollMs: 30000 });
   const items = () => list.data() ?? [];
+  const { run, pending } = useAction();
+  const confirm = useConfirm();
+  const refunded = async (o: OnlinePayment) => {
+    const c = await confirm({
+      title: `Вернули гостю ${formatUZS(o.amount)}?`,
+      message: 'Отметка ничего не переводит: сначала верните деньги — в кабинете Click или Payme либо наличными. Потом отметьте здесь, и оплата уйдёт из «не проведённых».',
+      confirmText: 'Да, вернули',
+      reason: { label: 'Как вернули', required: false },
+    });
+    if (c.ok) await run(() => rpc.payments.online.refunded({ id: o.id, note: c.reason ?? '' }), { success: 'Отмечено: деньги у гостя' });
+  };
   return (
     <Show when={items().length > 0}>
       <Alert variant="warning">
@@ -234,12 +245,18 @@ function UnusedOnline() {
           <b>Оплачено по QR, но не проведено: {items().length}</b>
           <For each={items().slice(0, 5)}>
             {(o) => (
-              <span class="text-[13px]">
-                {formatUZS(o.amount)} · {formatDateTime(o.paidAt ?? o.createdAt)} · {o.createdBy || 'кассир'}
-                {o.voided ? ' · чек удалён — верните деньги гостю' : ''}
+              <span class="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px]">
+                <span>
+                  {formatUZS(o.amount)} · {formatDateTime(o.paidAt ?? o.createdAt)} · {o.createdBy || 'кассир'}
+                  {o.voided ? ' · расчёт с ней отменили' : ''}
+                </span>
+                <Button tone="ghost" size="sm" disabled={pending()} onClick={() => void refunded(o)}>
+                  Вернули гостю
+                </Button>
               </span>
             )}
           </For>
+          <span class="text-[13px]">Провести: откройте счёт на эту же сумму → «QR» → «Уже оплачено по QR».</span>
         </div>
       </Alert>
     </Show>

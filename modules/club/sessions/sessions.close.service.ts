@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assertPerm, assertShiftNotClosed, audit, type AuthUser, can, changed, type Db, earnPoints, forgetHeaderMoney, HttpError, methodLabel, num, payBack, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, setReason, settle, undoLoyalty, withTx } from '@hub/kit';
+import { assertPerm, assertShiftNotClosed, audit, type AuthUser, can, changed, type Db, earnPoints, forgetHeaderMoney, HttpError, methodLabel, moneyBack, num, payBack, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, setReason, settle, undoLoyalty, withTx } from '@hub/kit';
 import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDue, discountFromPercent, sessionForgotten } from './sessions.billing.js';
 import { lockSessionDebts, sessionBarTotal, sessionPaid } from './sessions.service.js';
 import { lockActive } from './sessions.context.js';
@@ -364,8 +364,7 @@ export async function unpaySession(id: number, reason: string, user: AuthUser) {
        WHERE id = $1`,
       [id, station.id],
     );
-    const sum = (m: 'cash' | 'card') => back.rows.filter((p) => (p.method === 'cash') === (m === 'cash')).reduce((x, p) => x + num(p.amount), 0);
-    const refunded = { cash: sum('cash'), card: sum('card') };
+    const refunded = moneyBack(back.rows);
     await audit(client, user.id, 'session.unpay', 'session', id, { total: num(s.total_due), stationId: s.station_id }, { ...refunded, stationId: station.id }, reason);
     /** refunded — сколько вернуть клиенту (минус — взять с него: при закрытии ему возвращали); moved — его стол заняли, сессия на другом */
     return { id, station: station.name, moved: station.id !== s.station_id, refunded };

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assertPerm, assertShiftNotClosed, audit, type AuthUser, changed, config, type Db, earnPoints, HttpError, num, pool, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, resolveCustomer, restoreVisitStock, setReason, settle, undoLoyalty, withTx } from '@hub/kit';
+import { assertPerm, assertShiftNotClosed, audit, type AuthUser, changed, config, type Db, earnPoints, HttpError, moneyBack, num, pool, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, resolveCustomer, restoreVisitStock, setReason, settle, undoLoyalty, withTx } from '@hub/kit';
 import { takeVisitMaterials } from './salon.materials.js';
 import { calcBarTotal, discountFromPercent } from '@modules/club/sessions/index.js';
 import { outsideSchedule } from './salon.slots.js';
@@ -340,8 +340,7 @@ export async function unpayVisit(id: number, reason: string, user: AuthUser) {
       [id],
     );
     changed('payroll');
-    const money = (m: string) => back.rows.filter((p) => p.method === m).reduce((s, p) => s + num(p.amount), 0);
-    const out = { cash: money('cash'), card: money('card') };
+    const out = moneyBack(back.rows);
     await audit(client, user.id, 'visit.unpay', 'visit', id, { total: num(paid.total_due) }, out, reason);
     return out;
   });

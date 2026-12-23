@@ -71,6 +71,6 @@ export async function clickNotify(a: NotificationInput): Promise<NotificationRep
     return reply(ERR.cancelled);
   }
   // Деньги списаны — заявка оплачена (даже если срок ссылки вышел: гость заплатил на самом деле)
-  await a.store.markPaid(order.id, { completed_at: now });
+  if (!(await a.store.markPaid(order.id, { completed_at: now }))) return reply(ERR.cancelled);
   return reply(ERR.ok, { merchant_confirm_id: order.id });
 }

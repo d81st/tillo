@@ -1,5 +1,7 @@
 import { asSystem, pool, query, withBusinessContext } from '../../db/pool.js';
 import { num, withTx, type Db } from '../lib/db.js';
+import { audit } from '../lib/audit.js';
+import { onlineUsed } from '../lib/settlement.js';
 import { getOpenShift } from '../lib/shift.js';
 import { randomToken } from '../lib/secrets.js';
 import { HttpError } from '../../middleware/errors.js';
@@ -134,6 +136,22 @@ export async function cancelOnlinePayment(id: number, user: AuthUser): Promise<O
   });
 }
 
+/**
+ * Гостю вернули деньги (в кабинете провайдера или наличными): оплаченная, но не проведённая заявка закрыта. Payme о возврате сообщает
+ * сам — остальных отмечает человек, иначе «не проведено» висело бы вечно, и настоящая потеря в нём не видна.
+ */
+export async function markOnlineRefunded(id: number, note: string, user: AuthUser): Promise<OnlinePaymentView> {
+  return withTx(async (client) => {
+    const o = await storeFor(client).byId(id);
+    if (!o) throw new HttpError(404, 'Онлайн-оплата не найдена', 'NOT_FOUND');
+    if (o.status !== 'paid') throw new HttpError(409, 'Эта оплата не пришла — возвращать нечего', 'ONLINE_NOT_PAID');
+    if (await storeFor(client).bound(id)) throw new HttpError(409, 'Оплата проведена в расчёте: сначала отмените её там или оформите возврат', 'ONLINE_USED');
+    await storeFor(client).markCancelled(id, `Деньги вернули гостю${note ? `: ${note}` : ''}`);
+    await audit(client, user.id, 'online.refunded', 'online_payment', id, { amount: o.amount }, null, note);
+    return viewById(client, id);
+  });
+}
+
 /** Последние заявки; «не проведённые» — оплачены, но не попали в расчёт (или чек потом удалили) */
 export async function listOnlinePayments(state: 'all' | 'unused'): Promise<OnlinePaymentView[]> {
   return withTx(async (client) => {
@@ -155,16 +173,29 @@ export async function listOnlinePayments(state: 'all' | 'unused'): Promise<Onlin
 
 // ── Провайдер сообщает о платеже ──────────────────────────────────────────────
 
+interface StoredRow {
+  id: number;
+  status: string;
+  amount: string;
+  external_id: string;
+  provider_data: Record<string, unknown>;
+  created_at: Date;
+  expires_at: Date | null;
+}
+const STORED = 'id, status, amount, external_id, provider_data, created_at, expires_at';
+const stored = (r: StoredRow): StoredOnline => ({ id: r.id, status: r.status, amount: num(r.amount), externalId: r.external_id, providerData: r.provider_data ?? {}, createdAt: r.created_at, expiresAt: r.expires_at });
+
 function storeFor(db: Db): OnlineStore {
   const pick = async (where: string, v: unknown): Promise<StoredOnline | null> => {
-    const { rows } = await db.query<{ id: number; status: string; amount: string; external_id: string; provider_data: Record<string, unknown>; created_at: Date; expires_at: Date | null }>(
-      `SELECT id, status, amount, external_id, provider_data, created_at, expires_at FROM online_payments WHERE business_id = app_business_id() AND ${where} FOR UPDATE`,
-      [v],
-    );
-    const r = rows[0];
-    return r ? { id: r.id, status: r.status, amount: num(r.amount), externalId: r.external_id, providerData: r.provider_data ?? {}, createdAt: r.created_at, expiresAt: r.expires_at } : null;
+    const { rows } = await db.query<StoredRow>(`SELECT ${STORED} FROM online_payments WHERE business_id = app_business_id() AND ${where} FOR UPDATE`, [v]);
+    return rows[0] ? stored(rows[0]) : null;
   };
   return {
+    // Заявка уже под замком (byId, byExternal) — новых расчётов с ней не появится
+    async bound(id) {
+      if (await onlineUsed(db, id)) return true;
+      return (await db.query('SELECT 1 FROM pc_online_topups WHERE online_payment_id = $1', [id])).rows.length > 0;
+    },
     byId: (id) => pick('id = $1', id),
     byExternal: (externalId) => pick('external_id = $1', externalId),
     async update(id, patch) {
@@ -182,21 +213,23 @@ function storeFor(db: Db): OnlineStore {
       );
       // Об оплате сообщает провайдер, без входа сотрудника: касса с открытым QR и «Оплата и чеки» узнают сразу
       if (rows[0]) changed('online-payments', rows[0].business_id);
+      return !!rows[0];
     },
     async statement(from, to) {
-      const { rows } = await db.query<{ id: number; status: string; amount: string; external_id: string; provider_data: Record<string, unknown>; created_at: Date; expires_at: Date | null }>(
-        `SELECT id, status, amount, external_id, provider_data, created_at, expires_at FROM online_payments
+      const { rows } = await db.query<StoredRow>(
+        `SELECT ${STORED} FROM online_payments
          WHERE business_id = app_business_id() AND provider = 'payme' AND (provider_data->>'create_time')::bigint BETWEEN $1 AND $2
          ORDER BY (provider_data->>'create_time')::bigint`,
         [from, to],
       );
-      return rows.map((r) => ({ id: r.id, status: r.status, amount: num(r.amount), externalId: r.external_id, providerData: r.provider_data ?? {}, createdAt: r.created_at, expiresAt: r.expires_at }));
+      return rows.map(stored);
     },
     async markCancelled(id, reason, providerData) {
-      await db.query(
-        `UPDATE online_payments SET status = 'cancelled', cancelled_at = now(), error = $2, provider_data = provider_data || $3::jsonb WHERE id = $1`,
+      const { rows } = await db.query<{ business_id: number }>(
+        `UPDATE online_payments SET status = 'cancelled', cancelled_at = now(), error = $2, provider_data = provider_data || $3::jsonb WHERE id = $1 RETURNING business_id`,
         [id, reason.slice(0, 300), JSON.stringify(providerData ?? {})],
       );
+      if (rows[0]) changed('online-payments', rows[0].business_id);
     },
   };
 }

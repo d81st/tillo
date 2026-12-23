@@ -216,11 +216,44 @@ export default function paymentsTests() {
     const performed = r.data.result.perform_time;
     assert.equal((await payme('PerformTransaction', { id: 'pm-tx-1' })).data.result.perform_time, performed, 'повтор проведения — тот же ответ');
     assert.equal((await rpc().payments.online.get({ id: order.id })).status, 'paid');
-    // Проведённую оплату Payme отменить не может — возврат клуб делает сам
+    // Проведена в расчёте — Payme отменить её не может, возврат клуб делает сам
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
+    const paidProduct = await rpc(owner).products.save({ name: 'Payme-напиток', price: 15000, trackStock: false });
+    const paidSale = await rpc().sales.create({ items: [{ productId: paidProduct.id, qty: 1 }], settlement: { payments: [{ method: 'online', amount: 15000, onlinePaymentId: order.id }] } });
     assert.equal((await payme('CancelTransaction', { id: 'pm-tx-1', reason: 5 })).data.error.code, -31007);
     assert.equal((await payme('PerformTransaction', { id: 'nope' })).data.error.code, -31003);
     // Оплаченную заявку второй раз не оплатить
     assert.equal((await payme('CheckPerformTransaction', { amount: 1500000, account: acc })).data.error.code, -31051);
+
+    // Кассир отменил QR, пока гость подтверждал: Payme получает отказ и деньги не списывает — иначе они пропали бы
+    const late = await rpc().payments.online.create({ amount: 6000 });
+    await payme('CreateTransaction', { id: 'pm-tx-late', time: Date.now(), amount: 600000, account: { order_id: String(late.id) } });
+    await rpc().payments.online.cancel({ id: late.id });
+    assert.equal((await payme('PerformTransaction', { id: 'pm-tx-late' })).data.error.code, -31008);
+    assert.equal((await payme('CancelTransaction', { id: 'pm-tx-late', reason: 3 })).data.result.state, -1);
+    assert.equal((await rpc().payments.online.get({ id: late.id })).status, 'cancelled');
+
+    // Чек удалили: оплата свободна — её проводят снова, один раз
+    const unusedIds = async () => (await rpc().payments.online.list({ state: 'unused' })).map((o) => o.id);
+    await rpc(admin).sales.remove({ id: paidSale.id, reason: 'Ошибка' });
+    assert.ok((await unusedIds()).includes(order.id));
+    const again = { items: [{ productId: paidProduct.id, qty: 1 }], settlement: { payments: [{ method: 'online' as const, amount: 15000, onlinePaymentId: order.id }] } };
+    const second = await rpc().sales.create(again);
+    assert.equal((await asApi(rpc().sales.create(again))).data.code, 'ONLINE_USED');
+    assert.equal((await asApi(rpc(admin).payments.online.refunded({ id: order.id }))).data.code, 'ONLINE_USED');
+
+    // Оплачено, но не проведено: возврат в кабинете Payme закрывает заявку сам; другому провайдеру — отметка человека
+    const idle = await rpc().payments.online.create({ amount: 8000 });
+    await payme('CreateTransaction', { id: 'pm-tx-idle', time: Date.now(), amount: 800000, account: { order_id: String(idle.id) } });
+    await payme('PerformTransaction', { id: 'pm-tx-idle' });
+    assert.ok((await unusedIds()).includes(idle.id));
+    r = await payme('CancelTransaction', { id: 'pm-tx-idle', reason: 5 });
+    assert.equal(r.data.result.state, -2);
+    assert.equal((await payme('CancelTransaction', { id: 'pm-tx-idle', reason: 5 })).data.result.cancel_time, r.data.result.cancel_time, 'повтор — тот же ответ');
+    await rpc(admin).sales.remove({ id: second.id, reason: 'Ошибка' });
+    assert.equal((await asApi(rpc().payments.online.refunded({ id: order.id }))).status, 403, 'отмечает не кассир');
+    await rpc(admin).payments.online.refunded({ id: order.id, note: 'наличными' });
+    assert.deepEqual((await unusedIds()).filter((x) => x === order.id || x === idle.id), []);
 
     // Отмена до проведения
     const order2 = await rpc().payments.online.create({ amount: 5000 });
@@ -234,7 +267,37 @@ export default function paymentsTests() {
 
     // Сверка за период
     const st = await payme('GetStatement', { from: t0 - 1000, to: Date.now() + 1000 });
-    assert.deepEqual(st.data.result.transactions.map((x: any) => [x.id, x.amount, x.state, x.account.order_id]), [['pm-tx-1', 1500000, 2, String(order.id)], ['pm-tx-3', 500000, -1, String(order2.id)]]);
+    assert.deepEqual(st.data.result.transactions.map((x: any) => [x.id, x.amount, x.state, x.account.order_id]), [
+      ['pm-tx-1', 1500000, 2, String(order.id)], ['pm-tx-late', 600000, -1, String(late.id)], ['pm-tx-idle', 800000, -2, String(idle.id)], ['pm-tx-3', 500000, -1, String(order2.id)],
+    ]);
+    // Две кассы сразу: пока первая проводит оплату (её транзакция ещё открыта), вторая с той же оплатой ждёт — и получает отказ,
+    // а «Вернули гостю» не закрывает уже проведённое. Ответ «свободна» из снимка до ожидания замка провёл бы деньги дважды
+    for (const second of ['sale', 'refunded', 'payme'] as const) {
+      const twice = await rpc().payments.online.create({ amount: 15000 });
+      await payme('CreateTransaction', { id: `pm-race-${second}`, time: Date.now(), amount: 1500000, account: { order_id: String(twice.id) } });
+      await payme('PerformTransaction', { id: `pm-race-${second}` });
+      const first = await pool.connect();
+      try {
+        await first.query('BEGIN');
+        await first.query('SELECT 1 FROM online_payments WHERE id = $1 FOR UPDATE', [twice.id]);
+        const pay = await first.query(
+          `INSERT INTO payments (business_id, created_by, shift_id, method, amount, source, kind)
+           SELECT business_id, created_by, shift_id, method, amount, source, kind FROM payments WHERE id = (SELECT payment_id FROM online_payments WHERE id = $1) RETURNING id`,
+          [order.id],
+        );
+        await first.query('UPDATE online_payments SET payment_id = $2 WHERE id = $1', [twice.id, pay.rows[0].id]);
+        const late = second === 'payme'
+          ? payme('CancelTransaction', { id: `pm-race-${second}`, reason: 5 }).then((x) => x.data.error?.code)
+          : asApi(second === 'sale'
+              ? rpc().sales.create({ items: [{ productId: paidProduct.id, qty: 1 }], settlement: { payments: [{ method: 'online', amount: 15000, onlinePaymentId: twice.id }] } })
+              : rpc(admin).payments.online.refunded({ id: twice.id })).then((x) => x.data.code);
+        await new Promise((r) => setTimeout(r, 300));
+        await first.query('COMMIT');
+        assert.equal(await late, second === 'payme' ? -31007 : 'ONLINE_USED', `одна оплата по QR — один расчёт (${second})`);
+      } finally {
+        first.release();
+      }
+    }
     // Уведомления от имени чужого бизнеса по нашему адресу не пройдут: ключ свой у каждого бизнеса
     assert.equal((await raw('/public/pay/payme/hook/AAAAAAAAAAAAAAAAAAAAAAAA', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: '{}' })).status, 404);
 

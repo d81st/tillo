@@ -1,6 +1,7 @@
-import { createEffect, createSignal, on, onCleanup, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, onCleanup, Show } from 'solid-js';
 import QRCode from 'qrcode';
-import { formatUZS } from '../../../shared/format';
+import { formatTime, formatUZS } from '../../../shared/format';
+import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Badge, Button, spinner } from '../../../solid/shared/ui';
 import { Card } from '../../../solid/components/ui/parts.solid';
 import { cn } from '@/lib/utils';
@@ -18,6 +19,10 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
   const stale = () => !!props.value && props.value.amount !== props.total;
   const live = () => (props.value && !stale() && (props.value.status === 'pending' || props.value.status === 'paid') ? props.value : null);
   const pending = () => (live()?.status === 'pending' ? live() : null);
+
+  // Гость уже заплатил ровно столько, а расчёт не провели: окно закрыли, страницу обновили или оплату стола отменили. Второй раз не просим
+  const unused = createLiveQuery({ fetch: () => rpc.payments.online.list({ state: 'unused' }), topics: ['online-payments', 'sales', 'sessions'] });
+  const ready = () => (unused.data() ?? []).filter((o) => o.amount === props.total && o.status === 'paid').slice(0, 3);
 
   // Код рисуется заново только для новой заявки
   createEffect(
@@ -104,7 +109,14 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
                     ? 'Срок QR истёк — покажите новый.'
                     : 'Гость оплатит со своего телефона: Click, Payme или приложение банка.'}
             </span>
-            <Button tone="primary" icon="scan" onClick={() => void create()} loading={busy()} disabled={props.total <= 0}>
+            <For each={ready()}>
+              {(o) => (
+                <Button tone="success" icon="check" onClick={() => props.onChange(o)}>
+                  Уже оплачено по QR в {formatTime(o.paidAt ?? o.createdAt)} — взять {formatUZS(o.amount)}
+                </Button>
+              )}
+            </For>
+            <Button tone={ready().length ? 'secondary' : 'primary'} icon="scan" onClick={() => void create()} loading={busy()} disabled={props.total <= 0}>
               Показать QR на {formatUZS(props.total)}
             </Button>
             <Show when={error()}>

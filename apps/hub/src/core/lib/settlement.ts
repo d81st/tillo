@@ -66,15 +66,25 @@ export interface SettleResult {
 }
 
 /** Онлайн-часть: заявка этого бизнеса, оплачена, ещё не проведена и на ту же сумму */
+/**
+ * Проведена ли оплата по QR в действующем расчёте. Спрашивать только отдельным запросом и ПОСЛЕ замка на заявке: в одном запросе с
+ * FOR UPDATE PostgreSQL после ожидания перечитает заявку, а оплаты покажет старые — и вторая касса провела бы те же деньги ещё раз.
+ */
+export async function onlineUsed(db: Db, id: number): Promise<boolean> {
+  const { rows } = await db.query('SELECT 1 FROM online_payments o JOIN payments p ON p.id = o.payment_id AND p.voided_at IS NULL WHERE o.id = $1', [id]);
+  return rows.length > 0;
+}
+
 async function checkOnlinePart(db: Db, id: number, amount: number) {
-  const { rows } = await db.query<{ status: string; amount: string; payment_id: number | null }>(
-    'SELECT status, amount, payment_id FROM online_payments WHERE id = $1 AND business_id = app_business_id() FOR UPDATE',
+  const { rows } = await db.query<{ status: string; amount: string }>(
+    'SELECT status, amount FROM online_payments WHERE id = $1 AND business_id = app_business_id() FOR UPDATE',
     [id],
   );
   const op = rows[0];
   if (!op) throw new HttpError(400, 'Онлайн-оплата не найдена', 'VALIDATION', 'payments');
   if (op.status !== 'paid') throw new HttpError(400, 'Онлайн-оплата ещё не прошла — дождитесь оплаты по QR', 'ONLINE_NOT_PAID', 'payments');
-  if (op.payment_id !== null) throw new HttpError(409, 'Эта онлайн-оплата уже проведена', 'ONLINE_USED', 'payments');
+  // Расчёт с ней отменили (чек удалён, стол закрывают заново) — деньги гостя по-прежнему у нас, проводим их снова
+  if (await onlineUsed(db, id)) throw new HttpError(409, 'Эта онлайн-оплата уже проведена', 'ONLINE_USED', 'payments');
   if (Number(op.amount) !== amount) {
     throw new HttpError(400, `Оплачено онлайн ${Number(op.amount).toLocaleString('ru-RU')} сум, а часть расчёта — ${amount.toLocaleString('ru-RU')}`, 'VALIDATION', 'payments');
   }
@@ -170,4 +180,16 @@ export async function payBack(
     [a.at ?? new Date(), a.userId, a.shiftId, a.method, -a.amount, a.source, a.ref?.type ?? null, a.ref?.id ?? null, a.saleId ?? null, a.note],
   );
   await queueRefund(db, { ref: a.ref, saleId: a.saleId, amount: a.amount, method: a.method, userId: a.userId, title: a.note });
+}
+
+/** Оплату отменили — сколько вернуть клиенту. online — оплачено по QR: из кассы не отдают, а берут в новый расчёт или возвращают у провайдера */
+export interface MoneyBack {
+  cash: number;
+  card: number;
+  online: number;
+}
+
+export function moneyBack(voided: Array<{ method: string; amount: string | number }>): MoneyBack {
+  const sum = (of: (method: string) => boolean) => voided.filter((p) => of(p.method)).reduce((s, p) => s + Number(p.amount), 0);
+  return { cash: sum((m) => m === 'cash'), card: sum((m) => m !== 'cash' && m !== 'online'), online: sum((m) => m === 'online') };
 }

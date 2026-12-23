@@ -12,6 +12,7 @@ import { audit } from '../lib/audit.js';
 import { assertShiftNotClosed } from '../lib/shift.js';
 import { saleHolder, saleLabelSql, saleOrigins } from './sales.holders.js';
 import { changed } from '../live/index.js';
+import { moneyBack, type MoneyBack } from '../lib/settlement.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { saleKeeper } from './sales.holders.js';
 
@@ -19,7 +20,7 @@ import { saleKeeper } from './sales.holders.js';
  * Чек убран: товар — на склад (и продукты техкарт), оплата, долг и баллы — назад, в налоговую — отмена. Можно ли это сделать, решает
  * вызывающий: касса (удаление чека) или модуль отрасли (отмена оплаты выезда). Возвращает, сколько денег вернуть клиенту.
  */
-export async function annulSale(db: Db, id: number, userId: number, reason: string): Promise<{ cash: number; card: number }> {
+export async function annulSale(db: Db, id: number, userId: number, reason: string): Promise<MoneyBack> {
   await db.query('UPDATE sales SET deleted_at = now(), deleted_by = $1 WHERE id = $2', [userId, id]);
   changed('sales');
   await restoreSaleStock(db, id, userId);
@@ -30,8 +31,7 @@ export async function annulSale(db: Db, id: number, userId: number, reason: stri
   await reverseSaleLoyalty(db, id, userId);
   // Чек не ушёл в кассу — не отправляем; ушёл — пробиваем отмену
   await queueSaleRefund(db, { saleId: id, userId });
-  const cash = back.rows.filter((p) => p.method === 'cash').reduce((s, p) => s + num(p.amount), 0);
-  return { cash, card: back.rows.reduce((s, p) => s + num(p.amount), 0) - cash };
+  return moneyBack(back.rows);
 }
 
 export async function deleteSale(id: number, user: AuthUser, reason: string) {

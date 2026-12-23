@@ -5,9 +5,9 @@ import { requestOrigin } from '../../http/request.js';
 import { config } from '../../config.js';
 import { MONEY_PERMS } from '../../middleware/auth.js';
 import { isoDates } from '../lib/iso.js';
-import { createOnlineSchema, fiscalListSchema, integrationKindSchema, integrationSaveSchema, onlineListSchema } from './payments.schema.js';
+import { createOnlineSchema, fiscalListSchema, integrationKindSchema, integrationSaveSchema, onlineListSchema, onlineRefundedSchema } from './payments.schema.js';
 import { getIntegrations, removeIntegration, saveIntegration } from './payments.integrations.service.js';
-import { cancelOnlinePayment, createOnlinePayment, getOnlinePayment, listOnlinePayments, onlineConfig } from './payments.online.service.js';
+import { cancelOnlinePayment, markOnlineRefunded, createOnlinePayment, getOnlinePayment, listOnlinePayments, onlineConfig } from './payments.online.service.js';
 import { fiscalSummary, listReceipts, retryReceipt } from './payments.fiscal.service.js';
 
 /** Внешний адрес сервера: для ссылки оплаты и адреса уведомлений провайдера */
@@ -59,6 +59,11 @@ export const paymentsFns = {
       .meta({ perms: [...MONEY_PERMS], live: ['online-payments'] })
       .input(id)
       .handler(async ({ input, context }) => isoDates(await cancelOnlinePayment(input.id, context.user))),
+    /** Отметить: деньги по не проведённой оплате вернули гостю */
+    refunded: fn
+      .meta({ perms: ['settings.manage', 'sales.refund'], live: ['online-payments'] })
+      .input(onlineRefundedSchema)
+      .handler(async ({ input, context }) => isoDates(await markOnlineRefunded(input.id, input.note, context.user))),
   },
   /** Фискальные чеки: очередь видят владелец, администратор и тот, кто смотрит отчёты; повтор — тот, кто ведёт настройки */
   fiscal: {

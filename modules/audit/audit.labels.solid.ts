@@ -92,6 +92,7 @@ const ACTIONS: Record<string, string> = {
   'group.shares': 'Общие клиенты и каталог группы',
   'integration.save': 'Онлайн-оплата или фискальный чек: настройка',
   'integration.remove': 'Онлайн-оплата или фискальный чек отключены',
+  'online.refunded': 'Оплата по QR возвращена гостю',
   'loyalty.adjust': 'Баллы клиента изменены вручную',
   'loyalty.settings': 'Бонусы клиентам: настройка',
   'payroll.advance': 'Аванс сотруднику',

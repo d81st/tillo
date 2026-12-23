@@ -97,9 +97,10 @@ export function paidText(total: number, debt: number, what = 'Оплата'): st
 }
 
 /** Оплату отменили: сколько отдать клиенту, а если при закрытии ему возвращали — сколько взять обратно */
-export function refundText(back: { cash: number; card: number }): string {
+export function refundText(back: { cash: number; card: number; online: number }): string {
   const side = (sign: 1 | -1) =>
     [back.cash * sign > 0 ? `${formatUZS(Math.abs(back.cash))} наличными` : '', back.card * sign > 0 ? `${formatUZS(Math.abs(back.card))} на карту` : ''].filter(Boolean).join(' и ');
   const [give, take] = [side(1), side(-1).replace('на карту', 'картой')];
-  return [give ? `Верните клиенту ${give}.` : '', take ? `Возьмите с клиента ${take}: при закрытии ему возвращали.` : ''].filter(Boolean).join(' ');
+  const qr = back.online > 0 ? `${formatUZS(back.online)} оплачено по QR — возьмите эту оплату в новый расчёт или верните гостю.` : '';
+  return [give ? `Верните клиенту ${give}.` : '', qr, take ? `Возьмите с клиента ${take}: при закрытии ему возвращали.` : ''].filter(Boolean).join(' ');
 }

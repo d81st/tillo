@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { evening } from './evening.js';
+import { onlineEvening } from './evening.online.js';
 import { tradeDay } from './evening.trades.js';
 import { base, pool, rpcFails, test, type RpcFailure } from './kit.js';
 import { newBusiness, type Till } from './money.kit.js';
@@ -409,7 +410,7 @@ export default function moneyTests() {
     await assert.rejects(t.owner.club.sessions.unpay({ id, reason: 'проверка' }), rpcFails(403));
     assert.equal(await fail(t.admin.club.sessions.unpay({ id, reason: '' })), '400 VALIDATION');
     const back = await t.admin.club.sessions.unpay({ id, reason: 'не тому скидка' });
-    assert.deepEqual([back.station, back.moved, back.refunded], ['А', false, { cash: 0, card: 0 }]);
+    assert.deepEqual([back.station, back.moved, back.refunded], ['А', false, { cash: 0, card: 0, online: 0 }]);
     assert.deepEqual(await state(), before);
     assert.equal(await fail(t.admin.club.sessions.unpay({ id, reason: 'ещё раз' })), '409 NOT_PAID');
     const s = await t.a.club.sessions.get({ id });
@@ -422,7 +423,7 @@ export default function moneyTests() {
     // За столом уже играют другие — сессия встаёт на соседний той же зоны
     await t.a.club.sessions.start({ stationId: one, mode: 'unlimited' });
     const moved = await t.admin.club.sessions.unpay({ id, reason: 'карта, а не наличные' });
-    assert.deepEqual([moved.station, moved.moved, moved.refunded], ['Б', true, { cash: 10_000, card: 10_000 }]);
+    assert.deepEqual([moved.station, moved.moved, moved.refunded], ['Б', true, { cash: 10_000, card: 10_000, online: 0 }]);
     // Долг, взятый при старте, остаётся возвращённым: 40 000 из 50 000 были за него
     assert.deepEqual(await state(), { cash: 20_000, card: 40_000, revenue: 0, points: 0, debt: 0, journal: 0 });
     await t.a.club.sessions.close({ id, payRest: 'card' });
@@ -469,7 +470,7 @@ export default function moneyTests() {
     assert.deepEqual((await t.a.hotel.board()).left.map((l) => [l.id, l.roomName, l.total, l.method]), [[id, '7', 220_000, 'cash']]);
 
     assert.equal(await fail(t.admin.hotel.stays.unpay({ id, reason: '' })), '400 VALIDATION');
-    assert.deepEqual((await t.admin.hotel.stays.unpay({ id, reason: 'карта' })).refunded, { cash: 170_000, card: 0 });
+    assert.deepEqual((await t.admin.hotel.stays.unpay({ id, reason: 'карта' })).refunded, { cash: 170_000, card: 0, online: 0 });
     assert.deepEqual(await state(), before);
     // В номер уже заселили других — счёт прежнего гостя это не держит
     await t.a.hotel.rooms.clean({ id: roomId });
@@ -501,6 +502,7 @@ export default function moneyTests() {
 
   // Короткие случайные вечера: каждый прогон — новые. Не сошлось — SEED в тексте ошибки; подольше — npm run evening
   const seed = Date.now() % 1_000_000;
+  for (const i of [0, 1]) test(897 + i, `деньги: случайный вечер с оплатой по QR — ${(seed + i) % 2 ? 'Payme' : 'Click'}`, async () => void (await onlineEvening(seed + i, 60)));
   test(872, 'деньги: случайный вечер клуба', async () => void (await evening(seed, 27)));
   for (const [i, trade] of (['cafe', 'shop', 'hotel', 'salon', 'school', 'tournaments'] as const).entries()) test(873 + i, `деньги: случайный день — ${trade}`, async () => void (await tradeDay(trade, seed + i, 45)));
 }

@@ -37,8 +37,11 @@ export interface StoredOnline {
 export interface OnlineStore {
   byId(id: number): Promise<StoredOnline | null>;
   byExternal(externalId: string): Promise<StoredOnline | null>;
+  /** Деньги уже учтены: проведены в расчёте или зачислены гостю на баланс. Нет — их можно вернуть гостю. Заявка — уже взятая byId/byExternal */
+  bound(id: number): Promise<boolean>;
   update(id: number, patch: { externalId?: string; providerData?: Record<string, unknown> }): Promise<void>;
-  markPaid(id: number, providerData?: Record<string, unknown>): Promise<void>;
+  /** false — заявку успели отменить: деньги брать нельзя, провайдеру нужен отказ, и он вернёт их гостю */
+  markPaid(id: number, providerData?: Record<string, unknown>): Promise<boolean>;
   markCancelled(id: number, reason: string, providerData?: Record<string, unknown>): Promise<void>;
   /** Транзакции Payme, созданные в промежутке [from, to] (мс) — для сверки GetStatement */
   statement(from: number, to: number): Promise<StoredOnline[]>;
