@@ -276,6 +276,7 @@ public sealed class PcAgent
     {
       _send = null;
       Online = false;
+      _hardwareTold = null;
     }
     foreach (var (id, tcs) in _pending)
     {
@@ -482,7 +483,33 @@ public sealed class PcAgent
     return Wire.Status(v.Locked, sessionId, now, update);
   }
 
-  public void SendStatus() => Send(StatusMessage());
+  /** Железо — кассе один раз за подключение и когда изменилось; показания — каждые новые. Со следующим же статусом */
+  public PcHardware? Hardware { get; set; }
+  public PcSensors? Sensors { get; set; }
+  private string? _hardwareTold;
+
+  public void SendStatus()
+  {
+    var status = StatusMessage();
+    // Старые кассы лишних полей не замечают — отдельное сообщение они сочли бы непонятным и закрыли связь
+    lock (_gate)
+    {
+      if (_send is null) return;
+      var hardware = Hardware?.Json();
+      var text = hardware?.ToJsonString();
+      if (text == _hardwareTold) hardware = null;
+      var sensors = Sensors?.Json();
+      if (hardware is not null || sensors is not null)
+      {
+        var o = JsonNode.Parse(status)!.AsObject();
+        if (hardware is not null) o["hardware"] = hardware;
+        if (sensors is not null) o["sensors"] = sensors;
+        status = o.ToJsonString();
+        (_hardwareTold, Sensors) = (text, null);
+      }
+    }
+    Send(status);
+  }
 
   /** Выпуск, который касса просит поставить; null — не просит */
   public UpdateOffer? UpdateOffer

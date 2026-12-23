@@ -11,7 +11,7 @@ use tokio::time::timeout;
 
 use crate::hall::PcId;
 use crate::hall::{Offline, Presence, SpentNow};
-use crate::protocol::{FoundGame, FromPc, NetKind, PcState, Sound, ToPc, UpdateReport, close};
+use crate::protocol::{FoundGame, FromPc, NetKind, PcState, Sensors, Sound, ToPc, UpdateReport, close};
 
 /// Windows выключается не мгновенно: ждёт программы, ставит обновления
 const POWER_WINDOW_MS: i64 = 5 * 60_000;
@@ -54,6 +54,8 @@ pub struct Reported {
     pub sound: Option<Sound>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub update: Option<UpdateReport>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub sensors: Option<Sensors>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -283,8 +285,12 @@ impl Link {
         self.state().lines.get_mut(&pc).filter(|l| l.serial == serial).map(f)
     }
 
+    /// Показания приходят раз в минуту, статус — чаще: последние показания остаются
     pub fn set_reported(&self, pc: PcId, serial: u64, r: Reported) {
-        self.note(pc, serial, |l| l.reported = Some(r));
+        self.note(pc, serial, |l| {
+            let last = l.reported.take().and_then(|old| old.sensors);
+            l.reported = Some(Reported { sensors: r.sensors.or(last), ..r });
+        });
     }
 
     pub fn set_games(&self, pc: PcId, serial: u64, g: GamesReport) {

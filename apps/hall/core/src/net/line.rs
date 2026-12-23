@@ -344,8 +344,11 @@ fn closed(seat: &mut Seat) -> End {
 async fn report(kassa: &Kassa, seat: &Seat, m: FromPc) -> Result<()> {
     let (pc, now) = (seat.pc, (kassa.clock)());
     match m {
-        FromPc::Status { locked, session_id, update, sound } => {
-            kassa.link.set_reported(pc, seat.serial, Reported { locked, session_id, at: now, sound: sound.flatten(), update: update.flatten() });
+        FromPc::Status { locked, session_id, update, sound, hardware, sensors } => {
+            kassa.link.set_reported(pc, seat.serial, Reported { locked, session_id, at: now, sound: sound.flatten(), update: update.flatten(), sensors });
+            if let Some(told) = hardware {
+                kassa.hall.ask(move |h, now| h.note_hardware(now, pc, told)).await?;
+            }
         }
         FromPc::Games { installed, found } => kassa.link.set_games(pc, seat.serial, GamesReport { installed, found, at: now }),
         FromPc::Blocked { name, path } => {

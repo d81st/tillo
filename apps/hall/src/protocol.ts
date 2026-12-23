@@ -134,6 +134,26 @@ const helloMsg = z.object({
   net: netKind,
 });
 
+/**
+ * Железо компьютера: программа называет его один раз за подключение. Чего не узнала — пустая строка, 0 или пустой список.
+ * ramMb — установленная память; диски — только внутренние, без флешек
+ */
+const hardwareSchema = z.object({
+  cpu: z.string().max(100),
+  gpu: z.string().max(200),
+  ramMb: z.number().int().min(0),
+  disks: z.array(z.object({ name: z.string().max(100), gb: z.number().int().min(0) })).max(16),
+});
+export type Hardware = z.infer<typeof hardwareSchema>;
+
+/** Показания, раз в минуту: температуры видеокарты и самого горячего диска (°C; null — не измерить) и место на дисках */
+const sensorsSchema = z.object({
+  gpu: z.number().int().nullable(),
+  disk: z.number().int().nullable(),
+  volumes: z.array(z.object({ name: z.string().max(10), freeGb: z.number().int().min(0), gb: z.number().int().min(0) })).max(26),
+});
+export type Sensors = z.infer<typeof sensorsSchema>;
+
 /** Раз в несколько секунд: что на компьютере на самом деле */
 const statusMsg = z.object({
   t: z.literal('status'),
@@ -145,6 +165,9 @@ const statusMsg = z.object({
   update: z.object({ state: z.enum(['staged', 'failed', 'current']), version: z.string().max(20), error: z.string().max(200).nullish() }).nullable().optional(),
   /** Звук на компьютере: выключен ли и громкость 0–100. null — звукового устройства нет; старые версии не присылают */
   sound: z.object({ muted: z.boolean(), volume: z.number().int().min(0).max(100) }).nullable().optional(),
+  /** Железо и показания; в остальных статусах их нет */
+  hardware: hardwareSchema.optional(),
+  sensors: sensorsSchema.optional(),
 });
 
 /** Подтверждение сообщения кассы с номером id */

@@ -5,6 +5,7 @@ import { remainingOf, useHall, useRights, useTick } from '../../shared/hall';
 import { MANY_DROPS, type PcView, type SessionView, type StopPreview } from '../../shared/types';
 import { Button, Chip, cn, Confirm, Field, Input, Line, Note, Panel, useAction, useToast } from '../../shared/ui';
 import { STATUS_LABEL } from './hall.text';
+import { HardwareNotes } from './HardwareNotes';
 import { PurchaseForm } from './PurchaseForm';
 import { StopForm } from './StopForm';
 
@@ -184,6 +185,7 @@ function SessionCard(props: { pc: PcView; session: SessionView; go: (v: View) =>
         <Note tone="warn">Компьютер не на связи. Время в кассе идёт; когда он подключится, получит своё состояние сам.</Note>
       </Show>
       <LinkNotes pc={props.pc} />
+      <HardwareNotes pc={props.pc} />
 
       <div class="rounded-[12px] border border-border bg-surface-2 px-4 py-2">
         <Line label="Начало" value={clock(s().startedAt)} />
@@ -304,6 +306,7 @@ function IdleCard(props: { pc: PcView; hasShift: boolean; goShift: () => void; g
   return (
     <>
       <LinkNotes pc={pc()} />
+      <HardwareNotes pc={pc()} />
       <Switch>
         <Match when={pc().status === 'service'}>
           <Note tone="warn">Компьютер на обслуживании: гостям его не продают, пока вы не вернёте его в работу.</Note>

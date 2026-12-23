@@ -55,6 +55,12 @@ try {
   Until { (Pc $added.id).reported.locked -eq $true } 'экран закрыт, пока сессии нет'
   Start-Sleep -Seconds 2; Shot '1-lock'
 
+  # Железо настоящего компьютера: процессор и память есть всегда; видеокарты и датчиков на машине сборки нет
+  Until { $h = @(Api GET '/api/hardware' $null)[0]; $h.hardware.cpu -and $h.hardware.ramMb -gt 1000 } 'программа ПК назвала железо'
+  Until { @((Pc $added.id).reported.sensors.volumes).Count -ge 1 } 'программа ПК сообщила место на дисках'
+  Write-Host (@(Api GET '/api/hardware' $null)[0].hardware | ConvertTo-Json -Depth 4 -Compress)
+  Write-Host ((Pc $added.id).reported.sensors | ConvertTo-Json -Depth 4 -Compress)
+
   Api POST '/api/sessions' @{ pcId = $added.id; purchase = @{ mode = 'time'; minutes = 60 }; payment = @{ cash = 12000 } } | Out-Null
   Until { (Pc $added.id).reported.locked -eq $false } 'касса продала час — экран открыт'
   Start-Sleep -Seconds 2; Shot '2-session'

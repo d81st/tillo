@@ -3,6 +3,7 @@ import { ApiError, del, post, put } from '../../shared/api';
 import { clock, toInt, zoneName } from '../../shared/format';
 import { useHall, useTick, zonesOf } from '../../shared/hall';
 import type { PcImportResult, PcView } from '../../shared/types';
+import { HardwareCard } from './HardwareCard';
 import { useCashierAddress } from './useCashierAddress';
 import { Button, Card, cn, Confirm, Empty, Field, Input, Note, Panel, Segmented, useAction, useToast } from '../../shared/ui';
 
@@ -86,6 +87,8 @@ export function PcsTab() {
           </ul>
         </Show>
       </Card>
+
+      <HardwareCard />
 
       <Show when={importing()}>
         <ImportPanel onClose={() => setImporting(false)} />

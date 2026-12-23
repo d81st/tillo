@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { createHash, X509Certificate } from 'node:crypto';
 import { createSocket } from 'node:dgram';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { connect as netConnect } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -34,6 +34,7 @@ after(async () => {
   rmSync(root, { recursive: true, force: true });
 });
 
+const pcContract = JSON.parse(readFileSync(new URL('../../../../contracts/hall-pc.json', import.meta.url), 'utf8')) as { fromPc: Record<string, any> };
 type Reply = { ok?: any; code?: string; message?: string; broken?: string };
 interface Kassa {
   url: string;
@@ -80,7 +81,7 @@ async function nodeKassa(): Promise<Kassa> {
     wakeWorks: (a) => void (wakeWorks = a.on),
     about: (a) => ({
       online: hub.isOnline(a.id), net: hub.netOf(a.id), lostAt: hub.lostAt(a.id) !== null, wifiRefused: hub.wifiRefused(a.id),
-      locked: hub.reported(a.id)?.locked ?? null, games: hub.gamesOf(a.id)?.found.length ?? null, blocked: hub.blockedOn(a.id).map((b) => b.count),
+      locked: hub.reported(a.id)?.locked ?? null, sensors: hub.reported(a.id)?.sensors ?? null, games: hub.gamesOf(a.id)?.found.length ?? null, blocked: hub.blockedOn(a.id).map((b) => b.count),
     }),
     events: () => hall.events(200).map((e) => e.kind),
     linkHistory: () => hall.links.history(1).items,
@@ -345,6 +346,23 @@ for (const [server, open] of [['Node.js', nodeKassa], ['Rust', rustKassa]] as co
       assert.deepEqual([(await k.do('message', { id, text: '?' })).ok, (await k.do('screenshot', { id })).code], [false, 'OFFLINE']);
       const old = await club(await open(), { silentShots: true });
       assert.ok(old.id);
+    });
+
+    test('железо и показания: доходят, показания держатся до следующих, замена памяти — в журнале', async () => {
+      const k = await open();
+      const { id, sim } = await club(k);
+      const [hardware, sensors] = ['status с железом', 'status с показаниями'].map((n) => pcContract.fromPc[n]);
+      const sent = async (m: object) => (sim.sendRaw(JSON.stringify(m)), await sleep(60));
+      await sent(hardware);
+      assert.equal((await k.do('about', { id })).ok.sensors, null);
+      await sent(sensors);
+      // Обычные статусы идут каждые 50 мс и показаний не несут
+      await sleep(150);
+      assert.deepEqual((await k.do('about', { id })).ok.sensors, sensors.sensors);
+      await sent(hardware);
+      await sent({ ...hardware, hardware: { ...hardware.hardware, ramMb: 8192 } });
+      assert.deepEqual((await k.do('events')).ok.filter((e: string) => e.startsWith('pc.hardware')), ['pc.hardware']);
+      assert.equal(sim.connected, true);
     });
 
     test('включение по сети: дождались — гость сел; не ушло или не включился — отказ', async () => {

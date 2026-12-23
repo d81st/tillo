@@ -16,6 +16,7 @@ use tillo_hall_core::hall::{
     Switch, Tier,
 };
 use tillo_hall_core::hall::{BookingId, GameId, GuestId, PackageId, PcId, SessionId, ShiftId, StaffId, TopupId};
+use tillo_hall_core::protocol::Hardware;
 
 #[derive(Deserialize)]
 struct Step {
@@ -323,6 +324,14 @@ enum Op {
     ClubName {
         name: String,
     },
+    Hardware {
+        id: PcId,
+        told: Hardware,
+    },
+    CheckHardware {
+        id: PcId,
+    },
+    HardwareList,
     Mute {
         id: PcId,
         on: bool,
@@ -500,6 +509,9 @@ fn run(h: &mut Hall, given: &mut Given, step: Step) -> Result<Value> {
         Op::ExitPin { pin } => json!(h.set_exit_pin(by, pin.as_deref())?),
         Op::Apps { rules } => json!(h.set_apps_control(by, &rules)?),
         Op::ClubName { name } => json!(h.set_club_name(&name)?),
+        Op::Hardware { id, told } => json!(h.note_hardware(by.now, id, told)?),
+        Op::CheckHardware { id } => json!(h.check_hardware(by, id)?),
+        Op::HardwareList => json!(h.hardware()?),
         Op::Mute { id, on } => json!(h.set_muted(by, id, on)?),
         Op::Call { id } => json!(h.call_admin(by.now, id)?),
         Op::AnswerCall { id } => json!(h.answer_call(by, id)?),

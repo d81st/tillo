@@ -171,7 +171,7 @@ impl Desk {
             }
             Op::About { id } => Ok(json!({
                 "online": k.online(id), "net": k.presence(id).net, "lostAt": k.lost_at(id).is_some(), "wifiRefused": k.presence(id).wifi_refused,
-                "locked": k.reported(id).map(|r| r.locked), "games": k.games(id).map(|g| g.found.len()), "blocked": k.blocked(id).iter().map(|b| b.count).collect::<Vec<_>>(),
+                "locked": k.reported(id).map(|r| r.locked), "sensors": k.reported(id).and_then(|r| r.sensors), "games": k.games(id).map(|g| g.found.len()), "blocked": k.blocked(id).iter().map(|b| b.count).collect::<Vec<_>>(),
             })),
             Op::Events => self.hall(|h, _| h.events(200).map(|e| e.into_iter().map(|e| e.kind).collect::<Vec<_>>())).await,
             Op::LinkHistory => self.hall(|h, by| h.link_history(by.now, 1).map(|h| h.items)).await,

@@ -67,6 +67,46 @@
         "error": "Подпись выпуска не сошлась"
       }
     },
+    "status с железом": {
+      "t": "status",
+      "locked": true,
+      "sessionId": null,
+      "sound": {
+        "muted": false,
+        "volume": 60
+      },
+      "hardware": {
+        "cpu": "Intel(R) Core(TM) i5-12400F",
+        "gpu": "NVIDIA GeForce RTX 3060",
+        "ramMb": 16384,
+        "disks": [
+          {
+            "name": "Samsung SSD 980 1TB",
+            "gb": 1000
+          }
+        ]
+      }
+    },
+    "status с показаниями": {
+      "t": "status",
+      "locked": false,
+      "sessionId": "S-42",
+      "sound": {
+        "muted": false,
+        "volume": 60
+      },
+      "sensors": {
+        "gpu": 71,
+        "disk": null,
+        "volumes": [
+          {
+            "name": "C:",
+            "freeGb": 120,
+            "gb": 931
+          }
+        ]
+      }
+    },
     "ack": {
       "t": "ack",
       "id": 7,

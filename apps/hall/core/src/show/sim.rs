@@ -12,7 +12,7 @@ use tokio_tungstenite::tungstenite::{Error, Message};
 use tokio_tungstenite::{MaybeTlsStream, WebSocketStream, connect_async};
 
 use crate::now;
-use crate::protocol::{FoundGame, FromPc, GameKind, NetKind, PcState, ShotMime, Sound, ToPc};
+use crate::protocol::{FoundGame, FromPc, GameKind, NetKind, PcState, Sensors, ShotMime, Sound, ToPc};
 
 /// Как часто программа рассказывает о себе
 const STATUS: Duration = Duration::from_secs(2);
@@ -23,6 +23,7 @@ pub struct SimPc {
     /// Разница между часами кассы и своими
     offset: i64,
     volume: i64,
+    sensors: Option<Sensors>,
 }
 
 /// Что «нашёл» компьютер сам
@@ -39,13 +40,13 @@ fn read(m: &Message) -> Option<ToPc> {
 
 impl SimPc {
     /// Подключиться по ключу; `None` — касса не приняла
-    pub async fn connect(port: u16, key: String, machine: String, net: NetKind) -> Result<Option<Self>, Error> {
+    pub async fn connect(port: u16, key: String, machine: String, net: NetKind, sensors: Option<Sensors>) -> Result<Option<Self>, Error> {
         let (mut ws, _) = connect_async(format!("ws://127.0.0.1:{port}/agent")).await?;
         send(&mut ws, &FromPc::Hello { key, machine, version: "sim".to_owned(), net: Some(net) }).await?;
         while let Some(m) = ws.next().await {
             match read(&m?) {
                 Some(ToPc::Welcome { server_time, state, .. }) => {
-                    let mut pc = Self { ws, state: *state, offset: server_time - now(), volume: 60 };
+                    let mut pc = Self { ws, state: *state, offset: server_time - now(), volume: 60, sensors };
                     pc.tell_games().await?;
                     pc.tell_status().await?;
                     return Ok(Some(pc));
@@ -118,8 +119,18 @@ impl SimPc {
     }
 
     async fn tell_status(&mut self) -> Result<(), Error> {
+        // Показания — один раз: касса помнит последние
+        let sensors = self.sensors.take();
         let sound = Some(Some(Sound { muted: self.state.muted, volume: self.volume }));
-        self.say(&FromPc::Status { locked: self.locked(), session_id: self.state.session.as_ref().map(|s| s.id.clone()), update: None, sound }).await
+        self.say(&FromPc::Status {
+            locked: self.locked(),
+            session_id: self.state.session.as_ref().map(|s| s.id.clone()),
+            update: None,
+            sound,
+            hardware: None,
+            sensors,
+        })
+        .await
     }
 
     async fn tell_games(&mut self) -> Result<(), Error> {

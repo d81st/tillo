@@ -263,6 +263,9 @@ class Node {
       case 'exitPin': return h.setExitPin(a.pin, operator);
       case 'apps': return h.setAppsControl(a.rules, operator);
       case 'clubName': return h.setClubName(a.name);
+      case 'hardware': return h.noteHardware(a.id, a.told);
+      case 'checkHardware': return h.checkHardware(a.id, operator);
+      case 'hardwareList': return h.hardware.list();
       case 'mute': return h.setMuted(a.id, a.on, operator);
       case 'call': return h.callAdmin(a.id);
       case 'answerCall': return h.ackCall(a.id, operator);
@@ -498,6 +501,9 @@ function cashier(r: ReturnType<typeof random>, clock: { t: number }) {
       [0.1, () => ({ op: 'exitPin', ...at, pin: pick([null, '123456', '123']) })],
       [0.4, () => ({ op: 'apps', ...at, rules: { allowOnly: chance(0.5), allowedApps: pick([[], [' C:\\Games\\ ', 'C:\\Games', 'd:\\x.exe', ' '], ['Games']]) } })],
       [0.2, () => ({ op: 'clubName', ...at, name: pick(names) })],
+      [3, () => ({ op: 'hardware', ...at, id: pcId(), told: { cpu: pick(['i5-12400F', 'i5-12400F', 'i3', '']), gpu: pick(['RTX 3060', 'RTX 3060', 'GT 710', '']), ramMb: pick([16_384, 16_384, 8192, 0]), disks: pick([[{ name: 'SSD', gb: 1000 }, { name: 'HDD', gb: 500 }], [{ name: 'HDD', gb: 500 }, { name: 'SSD', gb: 1000 }], [{ name: 'SSD', gb: 1000 }], []]) } })],
+      [1, () => ({ op: 'checkHardware', ...at, id: pcId() })],
+      [1, () => ({ op: 'hardwareList', ...at })],
       [1.5, () => ({ op: 'mute', ...at, id: live.length && chance(0.8) ? pick(live).id : pcId(), on: chance(0.7) })],
       [1.5, () => ({ op: 'call', ...at, id: pcId() })],
       [1, () => ({ op: 'answerCall', ...at, id: pcId() })],
@@ -723,7 +729,7 @@ test('вечера были настоящими: случилось и удач
     'start: ок', 'start: PC_BUSY', 'start: PC_OFFLINE', 'start: PC_NO_ANSWER', 'start: NO_SHIFT', 'start: NO_TARIFF', 'start: PAYMENT_MISMATCH', 'start: NOT_ON_SALE', 'start: WRONG_ZONE', 'extend: ок', 'extend: UNLIMITED',
     'start: GUEST_BUSY', 'start: GUEST_OFF', 'start: NO_BALANCE', 'login: ок', 'login: BAD_LOGIN', 'login: LOCKED', 'login: GUEST_BUSY', 'login: NO_BALANCE', 'login: RULES_REQUIRED', 'login: EXPIRED', 'login: PC_NO_ANSWER', 'logout: ок', 'logout: NOT_ACTIVE',
     'start: RESERVED', 'login: RESERVED', 'move: RESERVED', 'book: ок', 'book: BOOKED', 'book: NO_PCS', 'book: VALIDATION', 'cancelBooking: ок', 'removePc: PC_BOOKED', 'sell: ок', 'sell: OUT_OF_STOCK', 'sell: NO_BALANCE', 'sell: GUEST_OFF', 'sell: PAYMENT_MISMATCH', 'sell: NO_SHIFT',
-    'claim: ок', 'hello: ок', 'importPcs: ок', 'importPcs: VALIDATION', 'mute: ок', 'mute: NO_SESSION', 'saveGame: ок', 'saveGame: DUPLICATE', 'saveGame: VALIDATION', 'apps: ок',
+    'claim: ок', 'hello: ок', 'importPcs: ок', 'importPcs: VALIDATION', 'mute: ок', 'mute: NO_SESSION', 'hardware: ок', 'checkHardware: ок', 'hardwareList: ок', 'saveGame: ок', 'saveGame: DUPLICATE', 'saveGame: VALIDATION', 'apps: ок',
     'addStaff: ок', 'addStaff: DUPLICATE', 'editStaff: LAST_ADMIN', 'editStaff: CLOUD_STAFF', 'enter: ок', 'enter: BAD_CREDENTIALS', 'enter: LOCKED', 'saveSiteStaff: ок', 'saveSiteStaff: DUPLICATE', 'pauseOffline: ок', 'report: ок',
     'addGuest: ок', 'addGuest: DUPLICATE', 'addGuest: AMBIGUOUS', 'editGuest: ок', 'editGuest: NOT_NEW_GUEST', 'topUp: ок', 'topUp: GUEST_OFF', 'topUp: TOPUP_MIN', 'topUp: CONFIRM_LARGE', 'payOut: ок', 'payOut: NO_BALANCE', 'lend: ок', 'lend: CREDIT_LIMIT', 'updateOnline: ок', 'importGuests: ок',
     'pause: ок', 'resume: ок', 'move: ок', 'move: WRONG_ZONE', 'adjust: ок', 'adjust: VALIDATION', 'stop: ок', 'stop: PAYMENT_MISMATCH', 'stop: NO_SHIFT', 'stop: NOT_ACTIVE', 'closeShift: ок', 'collect: ок', 'collect: NOT_ENOUGH_CASH', 'sitePrices: ок', 'sitePrices: VALIDATION',

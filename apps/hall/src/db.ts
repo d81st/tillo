@@ -492,6 +492,12 @@ export const STEPS: string[] = [
   CREATE INDEX idx_guest_ops_seen ON guest_ops (guest_id, at) WHERE kind <> 'import';
   CREATE INDEX idx_bar_sales_unsynced ON bar_sales (id) WHERE synced_at IS NULL;
   `,
+  `
+  -- Железо компьютера (JSON): последнее, что назвала программа ПК, и что было до замены, пока её не проверил администратор
+  ALTER TABLE pcs ADD COLUMN hardware TEXT;
+  ALTER TABLE pcs ADD COLUMN hardware_at INTEGER;
+  ALTER TABLE pcs ADD COLUMN hardware_was TEXT;
+  `,
 ];
 
 function migrate(db: Db): void {

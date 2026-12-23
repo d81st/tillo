@@ -103,6 +103,19 @@ public sealed class HallE2eTests : IAsyncLifetime
     Assert.Equal("ПК 1", v.PcName);
     Assert.Equal("Arena e2e", v.Club);
 
+    // Железо и показания доходят до кассы; вынули планку памяти — касса это видит
+    agent.Hardware = new PcHardware("i5-12400F", "RTX 3060", 16384, [new DiskInfo("SSD", 1000)]);
+    agent.Sensors = new PcSensors(64, 41, [new VolumeInfo("C:", 100, 900)]);
+    agent.SendStatus();
+    await Until(async () => (await PcOnHall(pcId))["reported"]?["sensors"]?["gpu"]?.GetValue<int>() == 64);
+    agent.Hardware = agent.Hardware with { RamMb = 8192 };
+    agent.SendStatus();
+    await Until(async () => (await PcOnHall(pcId))["hardwareChanged"]!.GetValue<bool>());
+    var hardware = (await Call("GET", "/api/hardware")).AsArray()[0]!;
+    Assert.Equal((16384, 8192), (hardware["was"]!["ramMb"]!.GetValue<int>(), hardware["hardware"]!["ramMb"]!.GetValue<int>()));
+    await Call("POST", $"/api/pcs/{pcId}/hardware/check");
+    Assert.False((await PcOnHall(pcId))["hardwareChanged"]!.GetValue<bool>());
+
     // ПИН выхода задаётся в кассе — программа получает проверочную запись и проверяет ПИН сама (Node ↔ C#)
     Assert.False(agent.HasExitPin);
     await Call("PUT", "/api/exit-pin", new { pin = "246810" });
@@ -219,7 +232,7 @@ public sealed class HallE2eTests : IAsyncLifetime
     return hall["pcs"]!.AsArray().First(p => p!["id"]!.GetValue<int>() == pcId)!;
   }
 
-  private async Task<JsonNode> Call(string method, string path, object? body)
+  private async Task<JsonNode> Call(string method, string path, object? body = null)
   {
     using var req = new HttpRequestMessage(new HttpMethod(method), path);
     if (body is not null) req.Content = JsonContent.Create(body);

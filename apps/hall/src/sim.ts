@@ -1,5 +1,5 @@
 import { WebSocket } from 'ws';
-import type { PcState, ToPc } from './protocol.js';
+import type { PcState, Sensors, ToPc } from './protocol.js';
 
 /**
  * Имитатор программы игрового компьютера: подключается к серверу зала так же, как настоящая программа,
@@ -36,7 +36,7 @@ export class SimPc {
 
   constructor(
     private readonly url: string,
-    private readonly opts: { machine?: string; version?: string; now?: () => number; statusMs?: number; net?: 'cable' | 'wifi' | 'other'; silentShots?: boolean } = {},
+    private readonly opts: { machine?: string; version?: string; now?: () => number; statusMs?: number; net?: 'cable' | 'wifi' | 'other'; silentShots?: boolean; sensors?: Sensors } = {},
   ) {}
 
   private now(): number {
@@ -183,7 +183,7 @@ ${busy ? '<rect x="120" y="90" width="1040" height="520" rx="8" fill="#0f1726" s
 
   private sendStatus(): void {
     if (this.ws?.readyState !== WebSocket.OPEN) return;
-    this.ws.send(JSON.stringify({ t: 'status', locked: this.locked, sessionId: this.state?.session?.id ?? null, sound: { muted: !!this.state?.muted, volume: this.volume } }));
+    this.ws.send(JSON.stringify({ t: 'status', locked: this.locked, sessionId: this.state?.session?.id ?? null, sound: { muted: !!this.state?.muted, volume: this.volume }, sensors: this.opts.sensors }));
   }
 
   /** Гость пополняет баланс с экрана: ответ — ссылка на оплату для QR */

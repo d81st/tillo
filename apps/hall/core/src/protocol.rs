@@ -6,7 +6,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use crate::check::{self, Obj, absent, int, int_in, int_opt, ints, list, text, text_opt, trimmed};
+use crate::check::{self, Obj, absent, int, int_in, int_null, int_opt, ints, list, natural, objects, text, text_opt, trimmed};
 use crate::words::words;
 
 pub const PROTOCOL_VERSION: i64 = 1;
@@ -66,6 +66,52 @@ pub struct Sound {
     pub muted: bool,
     #[serde(deserialize_with = "int_in::<_, 0, 100>")]
     pub volume: i64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub struct Disk {
+    #[serde(deserialize_with = "text::<_, 0, 100>")]
+    pub name: String,
+    #[serde(deserialize_with = "natural")]
+    pub gb: i64,
+}
+
+/// Железо компьютера: программа называет его один раз за подключение. Чего не узнала — пустая строка, 0 или пустой список
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Hardware {
+    #[serde(deserialize_with = "text::<_, 0, 100>")]
+    pub cpu: String,
+    #[serde(deserialize_with = "text::<_, 0, 200>")]
+    pub gpu: String,
+    /// Установленная память
+    #[serde(deserialize_with = "natural")]
+    pub ram_mb: i64,
+    /// Только внутренние, без флешек
+    #[serde(deserialize_with = "objects::<_, _, 16>")]
+    pub disks: Vec<Disk>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Volume {
+    #[serde(deserialize_with = "text::<_, 0, 10>")]
+    pub name: String,
+    #[serde(deserialize_with = "natural")]
+    pub free_gb: i64,
+    #[serde(deserialize_with = "natural")]
+    pub gb: i64,
+}
+
+/// Показания, раз в минуту: температуры видеокарты и самого горячего диска (°C; `None` — не измерить) и место на дисках
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Sensors {
+    #[serde(deserialize_with = "int_null")]
+    pub gpu: Option<i64>,
+    #[serde(deserialize_with = "int_null")]
+    pub disk: Option<i64>,
+    #[serde(deserialize_with = "objects::<_, _, 26>")]
+    pub volumes: Vec<Volume>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -129,6 +175,11 @@ pub enum FromPc {
         update: Option<Option<UpdateReport>>,
         #[serde(default, deserialize_with = "absent", skip_serializing_if = "Option::is_none")]
         sound: Option<Option<Sound>>,
+        /// Железо и показания; в остальных статусах их нет
+        #[serde(default, deserialize_with = "check::object", skip_serializing_if = "Option::is_none")]
+        hardware: Option<Hardware>,
+        #[serde(default, deserialize_with = "check::object", skip_serializing_if = "Option::is_none")]
+        sensors: Option<Sensors>,
     },
     /// «Позвать администратора»
     Call {},

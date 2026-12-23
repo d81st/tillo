@@ -384,6 +384,11 @@ export function createHallServer(o: HallServerOptions): Server {
     hall.ackCall(pcId(c), c.staff.name);
     return { ok: true };
   });
+  route('GET', '/api/hardware', 'staff', () => hall.hardware.list());
+  route('POST', '/api/pcs/:id/hardware/check', 'admin', (c) => {
+    hall.checkHardware(pcId(c), c.staff.name);
+    return { ok: true };
+  });
   route('POST', '/api/pcs/:id/wake', 'staff', (c) => hall.wakePc(pcId(c), c.staff.name));
   route('POST', '/api/pcs/:id/code', 'admin', (c) => hall.newPairCode(pcId(c)));
   route('DELETE', '/api/pcs/:id', 'admin', (c) => {

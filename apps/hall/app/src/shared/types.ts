@@ -1,3 +1,5 @@
+import type { Sensors } from './hardware';
+
 /** То, что отдают адреса кассы (apps/hall/src/api.ts). Меняется там — меняется здесь */
 
 export type Role = 'admin' | 'operator';
@@ -176,7 +178,7 @@ export interface PcView {
   status: PcStatus;
   session: SessionView | null;
   /** Что программа на компьютере сообщила о себе последний раз */
-  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null } | null;
+  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; sensors?: Sensors | null } | null;
   /** Через что на связи: кабель или Wi-Fi; null — не на связи или старая версия программы */
   net: 'cable' | 'wifi' | 'other' | null;
   /** Обрывов связи за сегодня */
@@ -185,6 +187,8 @@ export interface PcView {
   wifiRefused: boolean;
   /** Звук выключен из кассы до конца сессии */
   muted: boolean;
+  /** Железо сменилось, администратор ещё не проверил */
+  hardwareChanged: boolean;
 }
 
 /** Сегодня связь обрывалась столько раз — стоит проверить кабель и сеть */

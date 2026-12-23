@@ -67,7 +67,7 @@ impl Show {
         for seat in seats {
             // 30-й подключился по Wi-Fi — касса таких не принимает; 28-й уже выключили
             let net = if seat.number == 30 { NetKind::Wifi } else { NetKind::Cable };
-            if let Some(pc) = SimPc::connect(address.port(), seat.key, format!("SIM-{}", seat.number), net).await?
+            if let Some(pc) = SimPc::connect(address.port(), seat.key, format!("SIM-{}", seat.number), net, Some(fill::sensors(seat.number))).await?
                 && seat.number != 28
             {
                 tokio::spawn(pc.work());

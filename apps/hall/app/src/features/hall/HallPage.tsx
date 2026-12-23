@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 import type { Page } from '../../App';
 import { post } from '../../shared/api';
 import { countdown, duration, zoneName } from '../../shared/format';
+import { heatOf } from '../../shared/hardware';
 import { remainingOf, useHall, useTick, zonesOf } from '../../shared/hall';
 import { MANY_DROPS, type PcStatus, type PcView } from '../../shared/types';
 import { Button, cn, Empty, useToast } from '../../shared/ui';
@@ -121,6 +122,7 @@ const TILE: Record<PcStatus, string> = {
 };
 
 function PcTile(props: { pc: PcView; warn: boolean; onClick: () => void }) {
+  const heat = () => (props.pc.online ? heatOf(props.pc.reported?.sensors) : null);
   const tick = useTick(() => (props.pc.session ? 500 : 60_000));
   const { serverNow } = useHall();
   const s = () => props.pc.session;
@@ -174,8 +176,20 @@ function PcTile(props: { pc: PcView; warn: boolean; onClick: () => void }) {
       </Show>
 
       {/* Связь: по Wi-Fi или часто обрывается — видно сразу, чтобы проверить кабель до того, как гость пожалуется */}
-      <Show when={props.pc.net === 'wifi' || props.pc.drops >= MANY_DROPS || props.pc.muted}>
+      <Show when={props.pc.net === 'wifi' || props.pc.drops >= MANY_DROPS || props.pc.muted || props.pc.hardwareChanged || heat()}>
         <span class="absolute right-2 bottom-2 flex gap-1">
+          <Show when={props.pc.hardwareChanged}>
+            <span class="rounded-[6px] bg-out/20 px-1.5 py-0.5 text-[10px] font-bold text-out" title="В компьютере сменилось железо — откройте его, чтобы увидеть, что именно">
+              железо
+            </span>
+          </Show>
+          <Show when={heat()}>
+            {(h) => (
+              <span class="rounded-[6px] bg-warn/20 px-1.5 py-0.5 text-[10px] font-bold text-warn" title={`Перегрев: ${h().what} ${h().celsius}° — пора чистить от пыли`}>
+                {h().celsius}°
+              </span>
+            )}
+          </Show>
           <Show when={props.pc.muted}>
             <span class="rounded-[6px] bg-black/30 px-1.5 py-0.5 text-[10px] font-bold text-muted" title="Звук выключен из кассы до конца сессии">
               без звука

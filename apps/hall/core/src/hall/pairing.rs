@@ -158,7 +158,8 @@ impl Hall {
             let key = URL_SAFE_NO_PAD.encode(key);
             run(
                 c,
-                "UPDATE pcs SET key_hash = ?1, pair_code_hash = NULL, pair_expires = NULL, paired_at = ?2, machine = ?3, version = ?4 WHERE id = ?5",
+                "UPDATE pcs SET key_hash = ?1, pair_code_hash = NULL, pair_expires = NULL, paired_at = ?2, machine = ?3, version = ?4,
+                 hardware = NULL, hardware_at = NULL, hardware_was = NULL WHERE id = ?5",
                 (hash(&key), now, cut(machine, 100), cut(version, 40), id),
             )?;
             log(c, By { now, operator: "" }, "pc.pair", About { pc: Some(id), session: None }, &json!({ "machine": machine }))?;

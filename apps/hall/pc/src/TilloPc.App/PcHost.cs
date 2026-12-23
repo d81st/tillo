@@ -111,6 +111,7 @@ internal sealed class PcHost : IAsyncDisposable
       }
     });
     _agent.Changed += () => Post(Render);
+    _ = Task.Run(WatchHardware);
     _tick.Tick += (_, _) =>
     {
       _agent.Tick();
@@ -119,6 +120,32 @@ internal sealed class PcHost : IAsyncDisposable
       if (_kiosk && KioskShield.DeskClosed(_agent.View.Mode)) _hook?.EnsureAlive(KioskHook.LastSystemInputMs());
       CheckUpdate();
     };
+  }
+
+  /** Железо и температуры: замер раз в 15 секунд, кассе — раз в минуту. В стороне от окна: диск может отвечать долго */
+  private async Task WatchHardware()
+  {
+    var (gpu, disk) = (new RecentTemperature(), new RecentTemperature());
+    try
+    {
+      for (var n = 0; ; n++)
+      {
+        // Железо перечитываем изредка: сразу после включения драйвер видеокарты мог ещё не отозваться
+        if (n % 40 == 0) _agent.Hardware = HardwareProbe.Read();
+        var (g, d) = HardwareProbe.Temperatures();
+        gpu.Add(g);
+        disk.Add(d);
+        if (n % 4 == 0) _agent.Sensors = new PcSensors(gpu.Take(), disk.Take(), HardwareProbe.Volumes());
+        await Task.Delay(TimeSpan.FromSeconds(15), _stop.Token);
+      }
+    }
+    catch (OperationCanceledException)
+    {
+    }
+    catch (Exception e)
+    {
+      _log.Write($"Железо и температуры: {e.Message}");
+    }
   }
 
   /**

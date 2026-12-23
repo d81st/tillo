@@ -7,7 +7,7 @@ use crate::hall::{
     Buy, By, GuestId, Hall, Item, LoggedIn, NewBooking, NewGame, NewGuest, NewPackage, NewSale, NewStaff, Part, Payment, PcId, PcStatus, Presence, Product,
     ProductId, Role, SessionId, Start, Switch, Tier,
 };
-use crate::protocol::GameKind;
+use crate::protocol::{Disk, GameKind, Hardware, Sensors, Volume};
 
 use super::LOGINS;
 
@@ -63,6 +63,21 @@ const EVENING: [(usize, i64, Want, bool); 20] = [
 ];
 const NAMES: [&str; 16] =
     ["Азиз", "Bek_07", "Тимур", "", "Sardor", "Джавохир", "", "Камила", "Rustam", "Шерзод", "", "Отабек", "Nodir", "Мадина", "Фаррух", ""];
+
+/// Железо как в настоящем клубе: общий зал попроще, VIP помощнее
+fn hardware(number: usize) -> Hardware {
+    let gpu = if number <= 30 { "NVIDIA GeForce RTX 2060 SUPER" } else { "NVIDIA GeForce RTX 3060" };
+    let disks = vec![Disk { name: "Samsung SSD 980 1TB".to_owned(), gb: 1000 }];
+    Hardware { cpu: "Intel(R) Core(TM) i5-12400F".to_owned(), gpu: gpu.to_owned(), ram_mb: 16_384, disks }
+}
+
+/// Показания: у VIP 4 забит пылью кулер видеокарты, у ПК 22 кончается место на диске
+pub fn sensors(number: usize) -> Sensors {
+    let n = i64::try_from(number).unwrap_or(0);
+    let gpu = if number == 34 { 91 } else { 48 + n * 7 % 23 };
+    let free_gb = if number == 22 { 9 } else { 180 + n * 13 % 240 };
+    Sensors { gpu: Some(gpu), disk: Some(38 + n % 9), volumes: vec![Volume { name: "C:".to_owned(), free_gb, gb: 931 }] }
+}
 
 /// Компьютер зала и ключ, с которым к кассе подключится его имитатор
 pub struct Seat {
@@ -160,6 +175,11 @@ impl Evening<'_> {
             }
             let paired = self.hall.claim_code(self.now, &pc.pair.code, &format!("SIM-{number}"), "sim")?;
             let key = paired.ok_or_else(|| Error::hall(Code::Broken, "Код компьютера не подошёл"))?.key;
+            self.hall.note_hardware(self.now - 3 * DAY, pc.id, hardware(number))?;
+            // Из ПК 19 ночью вынули планку памяти
+            if number == 19 {
+                self.hall.note_hardware(self.now - 9 * HOUR, pc.id, Hardware { ram_mb: 8192, ..hardware(number) })?;
+            }
             seats.push(Seat { number, key });
         }
         self.hall.set_service(by(self.now, BOSS), self.pc(27), true)?;

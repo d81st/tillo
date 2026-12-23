@@ -3,7 +3,7 @@ import type { AddressInfo } from 'node:net';
 import { WebSocketServer, type RawData, type WebSocket } from 'ws';
 import { HallError, guard } from './errors.js';
 import type { Hall, PcLink } from './hall.js';
-import { CLOSE, PROTOCOL_VERSION, SHOT_MAX, fromPcSchema, type FromPc, type NetKind, type PcState, type ToPc } from './protocol.js';
+import { CLOSE, PROTOCOL_VERSION, SHOT_MAX, fromPcSchema, type FromPc, type NetKind, type PcState, type Sensors, type ToPc } from './protocol.js';
 
 /**
  * Связь сервера зала с программами на игровых компьютерах: WebSocket в локальной сети клуба.
@@ -31,7 +31,7 @@ interface Conn {
   unconfirmed?: { id: number; at: number };
   alive: boolean;
   /** Что компьютер сообщил о себе последний раз */
-  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string | null } | null } | null;
+  reported: { locked: boolean; sessionId: string | null; at: number; sound?: { muted: boolean; volume: number } | null; update?: { state: 'staged' | 'failed' | 'current'; version: string; error?: string | null } | null; sensors?: Sensors } | null;
   /** Когда от компьютера последний раз что-то пришло (сообщение или ответ на пинг) */
   lastSeen: number;
   /** Наигранное без лимита, которое компьютер уже показывает: сессия, минуты, сумма */
@@ -386,7 +386,11 @@ export class AgentHub implements PcLink {
       conn.alive = true;
       conn.lastSeen = this.hall.now();
       if (m.t === 'call') this.hall.callAdmin(conn.pcId);
-      else if (m.t === 'status') conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound, update: m.update };
+      else if (m.t === 'status') {
+        // Показания приходят раз в минуту, статус — чаще: последние показания остаются
+        conn.reported = { locked: m.locked, sessionId: m.sessionId, at: this.hall.now(), sound: m.sound, update: m.update, sensors: m.sensors ?? conn.reported?.sensors };
+        if (m.hardware) this.hall.noteHardware(conn.pcId, m.hardware);
+      }
       else if (m.t === 'ack') {
         if (m.ok && conn.unconfirmed?.id === m.id) conn.unconfirmed = undefined;
         const wait = this.pending.get(m.id);

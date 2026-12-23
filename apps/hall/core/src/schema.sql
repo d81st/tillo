@@ -401,3 +401,8 @@ CREATE TABLE settings (
   CREATE INDEX idx_guest_ops_shift ON guest_ops (shift_id, kind);
   CREATE INDEX idx_guest_ops_seen ON guest_ops (guest_id, at) WHERE kind <> 'import';
   CREATE INDEX idx_bar_sales_unsynced ON bar_sales (id) WHERE synced_at IS NULL;
+-- >>> шаг 23
+-- Железо компьютера (JSON): последнее, что назвала программа ПК, и что было до замены, пока её не проверил администратор
+  ALTER TABLE pcs ADD COLUMN hardware TEXT;
+  ALTER TABLE pcs ADD COLUMN hardware_at INTEGER;
+  ALTER TABLE pcs ADD COLUMN hardware_was TEXT;

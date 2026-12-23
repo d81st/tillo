@@ -42,6 +42,26 @@ pub fn int_opt<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error>
     int(d).map(Some)
 }
 
+/// Целое от нуля
+pub fn natural<'de, D: Deserializer<'de>>(d: D) -> Result<i64, D::Error> {
+    int_in::<D, 0, SAFE>(d)
+}
+
+/// Целое или `null`; отсутствовать поле не может
+pub fn int_null<'de, D: Deserializer<'de>>(d: D) -> Result<Option<i64>, D::Error> {
+    Ok(Option::<Int>::deserialize(d)?.map(|n| n.0))
+}
+
+/// Поле может отсутствовать, но если пришло — это именно объект
+pub fn object<'de, D: Deserializer<'de>, T: Deserialize<'de>>(d: D) -> Result<Option<T>, D::Error> {
+    Obj::<T>::deserialize(d).map(|o| Some(o.0))
+}
+
+/// Список именно объектов
+pub fn objects<'de, D: Deserializer<'de>, T: Deserialize<'de>, const MAX: usize>(d: D) -> Result<Vec<T>, D::Error> {
+    Ok(list::<D, Obj<T>, MAX>(d)?.into_iter().map(|o| o.0).collect())
+}
+
 /// Целое как элемент списка
 struct Int(i64);
 impl<'de> Deserialize<'de> for Int {

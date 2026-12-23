@@ -52,6 +52,7 @@ pub fn staff() -> Router<App> {
             "/pcs/{id}/call/ack",
             post(|State(app): State<App>, who: Who, Nth(id): Nth<PcId>| async move { app.just(who, move |h, by, _| h.answer_call(by, id)).await }),
         )
+        .route("/hardware", get(|State(app): State<App>, who: Who| async move { app.act(who, |h, _, _| h.hardware()).await }))
         .route("/pcs/{id}/wake", post(wake))
         .route("/pcs/{id}/service", post(service))
         .route("/pcs/{id}/message", post(message))
@@ -139,6 +140,10 @@ pub fn admin() -> Router<App> {
         .route(
             "/pcs/{id}/code",
             post(|State(app): State<App>, who: Who, Nth(id): Nth<PcId>| async move { app.act(who, move |h, by, _| h.new_pair_code(by.now, id)).await }),
+        )
+        .route(
+            "/pcs/{id}/hardware/check",
+            post(|State(app): State<App>, who: Who, Nth(id): Nth<PcId>| async move { app.just(who, move |h, by, _| h.check_hardware(by, id)).await }),
         )
         .route("/tariffs", put(set_tariff))
         .route("/tariffs/remove", post(remove_tariff))

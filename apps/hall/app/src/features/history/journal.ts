@@ -1,4 +1,5 @@
 import { clock, dayClock, duration, signed, sum, zoneName } from '../../shared/format';
+import { hardwareChange, type Hardware } from '../../shared/hardware';
 import type { JournalEvent } from '../../shared/types';
 
 const n = (v: unknown): number => (typeof v === 'number' ? v : 0);
@@ -75,6 +76,10 @@ export function describe(e: JournalEvent, pc: string): string {
       return `${pc}: снимок экрана`;
     case 'pc.blocked':
       return `${pc}: не дали запустить «${t(d.name)}»`;
+    case 'pc.hardware':
+      return `${pc}: сменилось железо. ${hardwareChange(d.was as Hardware, d.now as Hardware).join('; ')}`;
+    case 'pc.hardware.check':
+      return `${pc}: железо проверено`;
     case 'pc.clone':
       return `${pc}: с тем же ключом пришёл другой компьютер (${t(d.machine)}) — похоже, диск скопирован; ему нужен свой код`;
     case 'pc.call':

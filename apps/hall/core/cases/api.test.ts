@@ -67,7 +67,7 @@ test('случайный кассир: одинаковые ответы на в
     [2, () => ({ method: 'GET', path: pick(['/api/bookings', `/api/bookings?from=${clock.t}&to=${clock.t + 5 * H}`, `/api/bookings?from=0&to=${clock.t}`]) })],
     [3, () => ({ method: 'POST', path: '/api/bar/sales', body: { items: [{ productId: 1, qty: 1 }], payment: pay(), sessionId: chance(0.2) ? 1 : undefined } })],
     [1, () => ({ method: 'GET', path: '/api/bar' })],
-    [2, () => ({ method: 'POST', path: `/api/pcs/${id()}/${pick(['call/ack', 'service', 'sound', 'message', 'volume', 'wake'])}`, body: { on: chance(0.3), muted: chance(0.5), text: 'Привет', level: 40 } })],
+    [2, () => ({ method: 'POST', path: `/api/pcs/${id()}/${pick(['call/ack', 'hardware/check', 'service', 'sound', 'message', 'volume', 'wake'])}`, body: { on: chance(0.3), muted: chance(0.5), text: 'Привет', level: 40 } })],
     [1, () => ({ method: 'POST', path: `/api/pcs/${id()}/power`, body: { action: 'reboot' } })],
     [1, () => ({ method: 'POST', path: `/api/pcs/${id()}/screenshot` })],
     // Настройки
@@ -81,7 +81,7 @@ test('случайный кассир: одинаковые ответы на в
     [1, () => ({ method: 'PUT', path: '/api/rights', body: { [pick(['revenue', 'payout', 'free', 'fine', 'credit', 'collect'])]: chance(0.6) } })],
     [1, () => ({ method: 'PUT', path: '/api/guest-rules', body: pick([{ minTopup: 1000 }, { confirmTopup: 50_000 }, { rulesText: 'Не курить' }, { minTopup: 0, confirmTopup: 0 }]) })],
     [1, () => ({ method: 'PUT', path: '/api/booking-rules', body: pick([{ holdBeforeMin: 60 }, { noShowMin: 5 }]) })],
-    [2, () => ({ method: 'GET', path: pick(['/api/rights', '/api/referral', '/api/discounts', '/api/guest-rules', '/api/license', '/api/me', '/api/links?days=3', '/api/links?days=x', '/api/cloud', '/api/status']) })],
+    [2, () => ({ method: 'GET', path: pick(['/api/rights', '/api/referral', '/api/discounts', '/api/guest-rules', '/api/license', '/api/me', '/api/links?days=3', '/api/links?days=x', '/api/cloud', '/api/status', '/api/hardware']) })],
     [2, () => ({ method: 'GET', path: pick(['/api/staff', '/api/network', '/api/cleanup', '/api/screenshots', '/api/exit-pin', '/api/enroll', '/api/updates', '/api/games', '/api/games/stats', '/api/games/stats?days=30', '/api/apps-control', '/api/backups']) })],
     [1, () => ({ method: 'PUT', path: `/api/pcs/${id()}`, body: { name: `ПК ${int(1, 9)}`, zone: pick(['', 'VIP']), mac: pick([undefined, 'aabbccddeeff']) } })],
     [0.3, () => ({ method: 'POST', path: `/api/pcs/${id()}/code` })],

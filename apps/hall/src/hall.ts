@@ -13,7 +13,8 @@ import { Bar } from './bar.js';
 import { Games, type GameInput } from './games.js';
 import { createIdentity, fingerprint, identityValid, type TlsIdentity } from './cert.js';
 import { Links } from './links.js';
-import type { PcState } from './protocol.js';
+import { HardwareLog } from './hardware.js';
+import type { Hardware, PcState } from './protocol.js';
 import { shiftReport, type ShiftReport } from './report.js';
 
 /**
@@ -185,6 +186,8 @@ export interface PcView {
   wifiRefused: boolean;
   /** Звук выключен из кассы до конца сессии */
   muted: boolean;
+  /** Железо сменилось, администратор ещё не проверил */
+  hardwareChanged: boolean;
 }
 
 interface PcRow extends Row {
@@ -390,6 +393,7 @@ export class Hall {
   readonly bar: Bar;
   /** История связи: обрывы компьютеров и перерывы в работе кассы */
   readonly links: Links;
+  readonly hardware: HardwareLog;
 
   constructor(
     private readonly db: Db,
@@ -403,6 +407,7 @@ export class Hall {
     this.license = new License(db, this.now, opts.licenseKey ?? LICENSE_PUBLIC_KEY);
     this.games = new Games(db);
     this.links = new Links(db, this.now, this.tzOffsetMin);
+    this.hardware = new HardwareLog(db);
     this.bookings = new Bookings(db, this.now, () => this.bookingRules, this.tzOffsetMin);
     this.bar = new Bar(db, {
       now: () => this.now(),
@@ -642,6 +647,18 @@ export class Hall {
     this.log('pc.clone', { pcId, data: { machine } });
   }
 
+  /** Компьютер назвал своё железо; замену — в журнал: что было и что стало */
+  noteHardware(pcId: number, told: Hardware): void {
+    const change = this.db.tx(() => this.hardware.note(pcId, told, this.now()));
+    if (change) this.log('pc.hardware', { pcId, data: change });
+  }
+
+  /** Администратор проверил замену железа */
+  checkHardware(pcId: number, operator: string): void {
+    this.pcRow(pcId);
+    if (this.hardware.checked(pcId)) this.log('pc.hardware.check', { pcId, operator });
+  }
+
   /** Кто и когда смотрел экран компьютера — в журнал */
   noteScreenshot(pcId: number, operator: string): void {
     this.log('pc.screenshot', { pcId, operator });
@@ -767,11 +784,12 @@ export class Hall {
     return this.finishPair(pc.id, machine, version);
   }
 
+  // Подключили кодом — может быть и другой компьютер: прежнее железо не сравниваем
   private finishPair(pcId: number, machine: string, version: string): { pcId: number; key: string; name: string } {
     const pc = this.pcRow(pcId);
     const key = randomBytes(32).toString('base64url');
     this.db.run(
-      'UPDATE pcs SET key_hash = ?, pair_code_hash = NULL, pair_expires = NULL, paired_at = ?, machine = ?, version = ? WHERE id = ?',
+      'UPDATE pcs SET key_hash = ?, pair_code_hash = NULL, pair_expires = NULL, paired_at = ?, machine = ?, version = ?, hardware = NULL, hardware_at = NULL, hardware_was = NULL WHERE id = ?',
       hash(key), this.now(), machine.slice(0, 100), version.slice(0, 40), pc.id,
     );
     this.log('pc.pair', { pcId: pc.id, data: { machine } });
@@ -2411,7 +2429,7 @@ export class Hall {
 
   snapshot(): PcView[] {
     const drops = this.links.dropsToday();
-    const pcs = this.db.all<PcRow>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at, version FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
+    const pcs = this.db.all<PcRow & { hw: number }>('SELECT id, ext_id, name, zone, key_hash, service, mac, call_at, call_ack_at, version, hardware_was IS NOT NULL AS hw FROM pcs WHERE removed_at IS NULL ORDER BY sort, id');
     return pcs.map((pc) => {
       const s = this.openSession(pc.id);
       const session = s && s.status !== 'starting' ? this.view(s) : null;
@@ -2435,6 +2453,7 @@ export class Hall {
         drops: drops.get(pc.id) ?? 0,
         wifiRefused: !online && (this.link.wifiRefused?.(pc.id) ?? false),
         muted: this.isMuted(pc.id, s && s.status !== 'starting' ? s : null),
+        hardwareChanged: !!pc.hw,
       };
     });
   }

@@ -8,6 +8,7 @@ import { Cloud } from './cloud.js';
 import { Db } from './db.js';
 import { startDiscovery } from './discovery.js';
 import { Hall } from './hall.js';
+import type { Hardware, Sensors } from './protocol.js';
 import { SimPc } from './sim.js';
 import { Staff } from './staff.js';
 import { listenMux } from './transport.js';
@@ -49,6 +50,11 @@ export interface Show {
   hall: Hall;
   stop(): Promise<void>;
 }
+
+/** Железо как в настоящем клубе: общий зал попроще, VIP помощнее */
+const hardware = (n: number): Hardware => ({ cpu: 'Intel(R) Core(TM) i5-12400F', gpu: n <= 30 ? 'NVIDIA GeForce RTX 2060 SUPER' : 'NVIDIA GeForce RTX 3060', ramMb: 16_384, disks: [{ name: 'Samsung SSD 980 1TB', gb: 1000 }] });
+/** Показания: у VIP 4 забит пылью кулер видеокарты, у ПК 22 кончается место на диске */
+const sensors = (n: number): Sensors => ({ gpu: n === 34 ? 91 : 48 + ((n * 7) % 23), disk: 38 + (n % 9), volumes: [{ name: 'C:', freeGb: n === 22 ? 9 : 180 + ((n * 13) % 240), gb: 931 }] });
 
 export const SHOW_LOGINS = [
   { title: 'Войти кассиром', login: 'kassir', password: 'kassir-123' },
@@ -206,8 +212,14 @@ export async function startShow(o: ShowOptions): Promise<Show> {
       ids.push(pc.id);
       // Три компьютера не подключаем: один без программы, два «выключены»
       if (i === 29) continue;
-      const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now, net: 'cable' });
+      const sim = new SimPc(`ws://127.0.0.1:${port}/agent`, { machine: `SIM-${i}`, version: 'sim', now, net: 'cable', sensors: sensors(i) });
       await sim.pair(pc.code);
+      clock.shift = -3 * 24 * HOUR;
+      hall.noteHardware(pc.id, hardware(i));
+      // Из ПК 19 ночью вынули планку памяти
+      clock.shift = -9 * HOUR;
+      if (i === 19) hall.noteHardware(pc.id, { ...hardware(i), ramMb: 8192 });
+      clock.shift = 0;
       // ПК 30: кабель выдернули, программа пробует по Wi-Fi — касса не принимает (Wi-Fi компьютерам выключен)
       if (i === 30) {
         sim.close();

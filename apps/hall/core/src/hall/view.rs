@@ -63,6 +63,8 @@ pub struct MapPc {
     pub drops: i64,
     pub wifi_refused: bool,
     pub muted: bool,
+    /// Железо сменилось, администратор ещё не проверил
+    pub hardware_changed: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
@@ -147,12 +149,23 @@ struct Pc {
     call_at: Option<i64>,
     paired: bool,
     service: bool,
+    hardware_changed: bool,
 }
 
 fn pcs(c: &Connection) -> Result<Vec<Pc>> {
-    let sql = "SELECT id, ext_id, name, zone, mac, call_at, key_hash IS NOT NULL, service FROM pcs WHERE removed_at IS NULL ORDER BY sort, id";
+    let sql = "SELECT id, ext_id, name, zone, mac, call_at, key_hash IS NOT NULL, service, hardware_was IS NOT NULL FROM pcs WHERE removed_at IS NULL ORDER BY sort, id";
     all(c, sql, [], |r| {
-        Ok(Pc { id: r.get(0)?, ext_id: r.get(1)?, name: r.get(2)?, zone: r.get(3)?, mac: r.get(4)?, call_at: r.get(5)?, paired: r.get(6)?, service: r.get(7)? })
+        Ok(Pc {
+            id: r.get(0)?,
+            ext_id: r.get(1)?,
+            name: r.get(2)?,
+            zone: r.get(3)?,
+            mac: r.get(4)?,
+            call_at: r.get(5)?,
+            paired: r.get(6)?,
+            service: r.get(7)?,
+            hardware_changed: r.get(8)?,
+        })
     })
 }
 
@@ -200,6 +213,7 @@ impl Hall {
                 call_at: pc.call_at,
                 paired: pc.paired,
                 service: pc.service,
+                hardware_changed: pc.hardware_changed,
             }
         });
         Ok(map.collect())

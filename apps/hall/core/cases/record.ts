@@ -96,12 +96,17 @@ values.push(Array.from({ length: 1000 }, (_, i) => i), Array.from({ length: 1001
 const game = { kind: 'epic', launch: 'a', name: 'b' };
 values.push([game], [{ ...game, args: null }], [{ ...game, kind: 'gog' }], [{ ...game, extra: 1 }], Array.from({ length: 500 }, () => game), Array.from({ length: 501 }, () => game));
 
+const box = { cpu: 'i5', gpu: '', ramMb: 16_384, disks: [{ name: 'SSD', gb: 1000 }] };
+for (const bad of [{ cpu: null }, { cpu: undefined }, { ramMb: -1 }, { ramMb: 1.5 }, { ramMb: 8192.0 }, { disks: null }, { disks: [['SSD', 1]] }, { disks: [{ name: 'SSD' }] }, { disks: [{ name: 'SSD', gb: -5 }] }, { disks: Array.from({ length: 16 }, () => box.disks[0]) }, { disks: Array.from({ length: 17 }, () => box.disks[0]) }, { extra: 1 }, {}]) values.push({ ...box, ...bad });
+const sensors = { gpu: 71, disk: null, volumes: [{ name: 'C:', freeGb: 5, gb: 100 }] };
+for (const bad of [{ gpu: undefined }, { gpu: 71.5 }, { gpu: '71' }, { disk: -3 }, { volumes: undefined }, { volumes: [{ name: 'слишком длинное', freeGb: 5, gb: 1 }] }, { volumes: [{ name: 'C:', freeGb: null, gb: 1 }] }, { volumes: Array.from({ length: 27 }, () => sensors.volumes[0]) }, {}]) values.push({ ...sensors, ...bad });
+
 const raws = new Set<string>(['', '{', 'null', '[]', '1', '"pair"', '{}', '{"t":1}', '{"t":"ack","t":"call"}', '{"t":"ack","id":1,"id":2}', '{"t":"ack","id":1e0}', '{"t":"ack","id":5.0}', '{"t":"ack","id":-0.0}', '{"t":"ack","id":9007199254740993}', '{"t":"ack","id":1} ', '\ufeff{"t":"call"}', '{"t":"ack","id":01}', "{'t':'call'}", '{"t":"call",}', '{"t":"call"}{"t":"call"}']);
 const samples = Object.values(contract.fromPc);
 for (const msg of samples) {
   raws.add(JSON.stringify(msg));
   raws.add(JSON.stringify({ ...msg, extra: { a: 1 } }));
-  for (const key of new Set([...Object.keys(msg), ...samples.filter((x) => x.t === msg.t).flatMap(Object.keys), 'acceptRules', 'at', 'error', 'update', 'sound'])) {
+  for (const key of new Set([...Object.keys(msg), ...samples.filter((x) => x.t === msg.t).flatMap(Object.keys), 'acceptRules', 'at', 'error', 'update', 'sound', 'hardware', 'sensors'])) {
     const { [key]: _gone, ...rest } = msg;
     raws.add(JSON.stringify(rest));
     for (const v of values) raws.add(JSON.stringify({ ...msg, [key]: v }));
