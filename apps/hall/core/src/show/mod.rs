@@ -172,7 +172,7 @@ pub async fn run() -> Fallible<()> {
         }
         return Err(format!("Порт {port} занят другой программой — показ не запустился.").into());
     };
-    let show = Show::start(listener, std::env::temp_dir().join("tillo-show")).await?;
+    let show = Show::start(listener, std::env::temp_dir().join(format!("tillo-show-{port}"))).await?;
     println!("Готово: {url}\nВойти можно кнопкой на экране. Не закрывайте это окно, пока идёт показ: закроете — зал исчезнет.");
     open_screen(&url);
     tokio::signal::ctrl_c().await?;
