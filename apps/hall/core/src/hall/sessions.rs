@@ -514,7 +514,7 @@ fn give_back(c: &Tx, by: By, s: &Session, guest: GuestId, back: &Payment, to_bal
 impl Hall {
     /// Первая половина старта: всё проверить и занять компьютер. Время и деньги — после его ответа
     pub fn begin_start(&mut self, by: By, i: &Start, online: bool) -> Result<Starting> {
-        self.license.can_sell(by.now)?;
+        self.licensed(by.now)?;
         let tz = self.tz;
         self.write(|c| {
             let s = begin(c, by, i, 0, online, tz)?;
@@ -528,7 +528,7 @@ impl Hall {
     pub fn begin_login(&mut self, now: i64, pc_id: PcId, answer: &Answer<GuestId>, accept_rules: bool, online: bool) -> Result<LoggedIn> {
         let pc = pc(self.read(), pc_id)?;
         let guest = self.admit(now, pc_id, answer, accept_rules)?;
-        let allowed = self.license.can_sell(now);
+        let allowed = self.licensed(now);
         let tz = self.tz;
         self.write(|c| {
             if let Some(s) = guest_session(c, guest.id)? {

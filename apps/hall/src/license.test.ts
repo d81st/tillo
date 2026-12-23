@@ -30,6 +30,8 @@ describe('лицензия кассы', () => {
   const setup = (key = pub) => {
     const clock = { t: Date.UTC(2026, 11, 7, 12) };
     const db = new Db(':memory:');
+    // Касса подключена к сайту; отключённую проверяет сверка с Rust (core/cases/cloud.test.ts)
+    db.run(`INSERT INTO settings (key, value) VALUES ('cloud.key', 'x')`);
     return { clock, db, lic: new License(db, () => clock.t, key) };
   };
 

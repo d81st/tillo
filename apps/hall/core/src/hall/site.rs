@@ -428,7 +428,6 @@ fn forget_site(c: &Tx) -> Result<()> {
     ] {
         remember(c, n, None)?;
     }
-    put(c, "license", None)?;
     // Цены снова ведёт касса (действующий прайс остаётся), сотрудники сайта больше не входят
     put(c, "pricesFromSite", None)?;
     drop_site_staff(c)
@@ -479,13 +478,11 @@ impl Hall {
             remember(c, Note::PairedAt, Some(&now.to_string()))?;
             Ok(((), vec![]))
         })?;
-        self.license.clear();
         Ok(())
     }
 
     pub fn unlink_site(&mut self) -> Result<()> {
         self.write(|c| Ok((forget_site(c)?, vec![])))?;
-        self.license.clear();
         Ok(())
     }
 
@@ -622,7 +619,21 @@ impl Hall {
     /* ---------- Лицензия ---------- */
 
     pub fn license(&self, now: i64) -> LicenseStatus {
-        self.license.status(now)
+        self.license.status(now, self.linked())
+    }
+
+    /// Ключ сайта на месте. База не читается — считаем, что подключена: из-за сбоя чтения продажу не останавливаем
+    fn linked(&self) -> bool {
+        note(self.read(), Note::Key).map_or(true, |k| k.is_some())
+    }
+
+    /// Можно ли сейчас продавать новые сессии и сколько компьютеров разрешено
+    pub(super) fn licensed(&self, now: i64) -> Result<()> {
+        self.license.can_sell(now, self.linked())
+    }
+
+    pub(super) fn room(&self, now: i64) -> Option<i64> {
+        self.license.room(now, self.linked())
     }
 
     pub fn license_enabled(&self) -> bool {
@@ -630,7 +641,11 @@ impl Hall {
     }
 
     pub fn take_license(&mut self, now: i64, l: &SiteLicense) -> Result<()> {
-        let (true, Some(payload), Some(signature)) = (l.configured, &l.payload, &l.signature) else { return Ok(()) };
+        if !l.configured {
+            self.license.clear();
+            return self.write(|c| Ok((put(c, "license", None)?, vec![])));
+        }
+        let (Some(payload), Some(signature)) = (&l.payload, &l.signature) else { return Ok(()) };
         let app = note(self.read(), Note::AppId)?.and_then(|v| v.parse().ok());
         let raw = self.license.apply(now, payload, signature, app)?;
         self.write(|c| Ok((put(c, "license", Some(&raw))?, vec![])))

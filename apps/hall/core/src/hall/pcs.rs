@@ -98,7 +98,7 @@ pub struct AddedPc {
 impl Hall {
     /// Новый компьютер и код, который вводят на нём при первом запуске программы
     pub fn add_pc(&mut self, by: By, name: &str, zone: &str, mac: &str) -> Result<AddedPc> {
-        let room = self.license.room(by.now);
+        let room = self.room(by.now);
         self.write(|c| {
             let id = insert(c, by, name, zone, mac, room)?;
             Ok((AddedPc { id, pair: new_code(c, by.now, id)? }, vec![]))

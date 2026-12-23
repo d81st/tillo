@@ -86,6 +86,8 @@ pub struct Stored {
 }
 
 struct Held {
+    /// Номер приложения на сайте, которому она выдана
+    app: i64,
     stored: Stored,
     issued_at: i64,
     until: i64,
@@ -110,7 +112,7 @@ impl License {
     pub fn new(key: Option<PublicKey>, stored: Option<&str>) -> Self {
         let mut out = Self { key, held: None, broken: false };
         if let Some(raw) = stored {
-            out.held = serde_json::from_str(raw).ok().and_then(|s: Stored| out.read(s).ok()).map(|(held, _)| held);
+            out.held = serde_json::from_str(raw).ok().and_then(|s: Stored| out.read(s).ok());
             out.broken = out.held.is_none();
         }
         out
@@ -120,7 +122,7 @@ impl License {
         self.key.is_some()
     }
 
-    fn read(&self, stored: Stored) -> Result<(Held, i64)> {
+    fn read(&self, stored: Stored) -> Result<Held> {
         let signed = self.key.as_ref().is_some_and(|k| k.signed(&format!("tillo-license|{}", stored.payload), &stored.signature));
         if !signed {
             return Err(bad("Подпись лицензии не сошлась — лицензия не принята"));
@@ -132,19 +134,20 @@ impl License {
         if p.v != 1 || p.pcs < 1 {
             return Err(bad("Лицензия заполнена неверно"));
         }
-        Ok((Held { stored, issued_at, until, pcs: p.pcs, plan: p.state }, p.app))
+        Ok(Held { app: p.app, stored, issued_at, until, pcs: p.pcs, plan: p.state })
     }
 
     /// Принять лицензию с сайта; `app` — номер приложения, под которым касса подключена. Возвращает запись для базы
     pub fn apply(&mut self, now: i64, payload: &str, signature: &str, app: Option<i64>) -> Result<String> {
         let stored = Stored { payload: payload.to_owned(), signature: signature.to_owned(), fetched_at: now, max_seen: now };
-        let (mut held, issued_to) = self.read(stored)?;
-        if app.is_some_and(|a| a != issued_to) {
+        let mut held = self.read(stored)?;
+        if app.is_some_and(|a| a != held.app) {
             return Err(bad("Лицензия выдана другому приложению"));
         }
         // Время выдачи подписано сайтом — ему верим больше, чем часам кассы: они могли однажды уйти на годы вперёд.
         // Повтор той же лицензии «виденное» время не отматывает
-        held.stored.max_seen = match &self.held {
+        // Сравниваем только со своей прежней: кассу могли подключить к другому бизнесу
+        held.stored.max_seen = match self.held.as_ref().filter(|old| old.app == held.app) {
             Some(old) if held.issued_at < old.issued_at => return Err(Error::hall(Code::LicenseOld, "Это более старая лицензия, чем уже принятая")),
             Some(old) if held.issued_at == old.issued_at => now.max(old.stored.max_seen),
             _ => held.issued_at,
@@ -154,7 +157,7 @@ impl License {
         Ok(raw)
     }
 
-    /// Касса отключена от сайта или подключена к другому
+    /// Сайт, к которому подключена касса, лицензий не выдаёт: прежняя не должна однажды её запереть
     pub fn clear(&mut self) {
         (self.held, self.broken) = (None, false);
     }
@@ -166,7 +169,9 @@ impl License {
         Some(write(&held.stored))
     }
 
-    pub fn status(&self, now: i64) -> LicenseStatus {
+    /// `linked` — касса подключена к сайту. Отключили — продлевать лицензию некому, но она доживает свою неделю (решение владельца
+    /// 23.12): подключили обратно — касса и не заметит
+    pub fn status(&self, now: i64, linked: bool) -> LicenseStatus {
         let none = |state, message: &str| LicenseStatus { state, pcs: None, until: None, plan: None, message: message.to_owned() };
         if !self.enabled() {
             return none(LicenseState::Off, "Проверка лицензии не включена: касса работает без ограничений.");
@@ -182,15 +187,22 @@ impl License {
             );
         };
         let left = h.until - now.max(h.stored.max_seen);
+        let days = left.div_euclid(DAY) + i64::from(left % DAY > 0);
         let (state, message) = if left < 0 {
             let why = if h.plan == "expired" {
                 "Подписка бизнеса на сайте закончилась: новые сессии не продаются. Продлите подписку — идущие сессии не прерываются."
+            } else if !linked {
+                "Касса отключена от сайта больше недели: новые сессии не продаются. Подключите её — и продажа сразу включится. Идущие сессии не прерываются."
             } else {
                 "Лицензия не продлевалась больше недели (нет связи с сайтом): новые сессии не продаются. Проверьте интернет — идущие сессии не прерываются."
             };
             (LicenseState::Expired, why.to_owned())
+        } else if !linked {
+            (
+                LicenseState::Warn,
+                format!("Касса отключена от сайта: новые сессии продаются ещё {days} дн. Подключите её обратно — всё продолжится без перерыва."),
+            )
         } else if left <= WARN {
-            let days = left.div_euclid(DAY) + i64::from(left % DAY > 0);
             (LicenseState::Warn, format!("Лицензия не продлевается: осталось {days} дн. Проверьте связь с сайтом, иначе новые сессии перестанут продаваться."))
         } else {
             let plan = if h.plan == "free" { String::new() } else { format!(" (подписка: {})", h.plan) };
@@ -200,14 +212,14 @@ impl License {
     }
 
     /// Новые сессии продавать можно? Идущих это не касается
-    pub fn can_sell(&self, now: i64) -> Result<()> {
-        let st = self.status(now);
+    pub fn can_sell(&self, now: i64, linked: bool) -> Result<()> {
+        let st = self.status(now, linked);
         if st.state == LicenseState::Expired { Err(Error::hall(Code::LicenseExpired, st.message)) } else { Ok(()) }
     }
 
     /// Сколько компьютеров можно завести; пусто — сколько угодно
-    pub fn room(&self, now: i64) -> Option<i64> {
-        let st = self.status(now);
+    pub fn room(&self, now: i64, linked: bool) -> Option<i64> {
+        let st = self.status(now, linked);
         st.pcs.filter(|_| matches!(st.state, LicenseState::Ok | LicenseState::Warn))
     }
 }

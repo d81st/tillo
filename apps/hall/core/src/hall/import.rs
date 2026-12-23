@@ -90,7 +90,7 @@ impl Hall {
     /// Загрузить список: новые добавляются, у заведённых (по названию) меняются зона и MAC. `dry_run` — только показать,
     /// что будет. Всё или ничего
     pub fn import_pcs(&mut self, by: By, text: &str, dry_run: bool) -> Result<Import> {
-        let room = self.license.room(by.now);
+        let room = self.room(by.now);
         self.write(|c| {
             let mut seen = HashSet::new();
             let mut lines = Vec::new();

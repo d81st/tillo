@@ -282,6 +282,42 @@ describe('особые случаи', () => {
     assert.equal(await state(), 'ok');
   });
 
+  test('кассу отключили от сайта: неделю работает, подключили обратно — продолжает, хоть и позже', async () => {
+    const k = await linkedPair('alone', 2);
+    const post = (path: string, body?: unknown) => k.both({ method: 'POST', path, as: 'admin', body });
+    const state = async () => (await k.both({ method: 'GET', path: '/api/license', as: 'admin' }))[1].body;
+    const go = async (ms: number) => {
+      clock.t += ms;
+      await Promise.all([k.node.forward(ms), k.rust.forward(ms)]);
+      for (const kassa of [k.node, k.rust]) kassa.tokens.admin = (await send(kassa, { method: 'POST', path: '/api/login', body: { login: 'boss', password: 'boss-pass' } })).body.token;
+      k.each((s) => (s.license = license()));
+    };
+    const sells = async (pcId: number) => (await post('/api/sessions', { pcId, purchase: { mode: 'time', minutes: 60 }, payment: { cash: 12_000 } }))[1].body.code ?? 'ок';
+    await post('/api/shift/open', { cashStart: 0 });
+    k.each((s) => (s.license = license()));
+    await k.pair();
+    await post('/api/cloud/unlink');
+    await go(3 * DAY);
+    assert.deepEqual([(await state()).state, await sells(1)], ['warn', 'ок']);
+    // На третий день подключили обратно — снова полный срок
+    await k.pair();
+    assert.equal((await state()).state, 'ok');
+    // Отключил владелец на сайте: то же самое
+    k.each((s) => s.keys.clear());
+    await k.sync();
+    await go(6.9 * DAY);
+    assert.deepEqual([(await state()).state, await sells(1)], ['warn', 'ок']);
+    await go(DAY);
+    assert.deepEqual([(await state()).state, await sells(2)], ['expired', 'LICENSE_EXPIRED']);
+    // Подключили позже недели — продажа включилась сразу, гости и деньги на месте
+    await k.pair();
+    assert.deepEqual([(await state()).state, await sells(2)], ['ok', 'ок']);
+    // Сайт без ключа подписи лицензий не выдаёт — касса работает как раньше
+    k.each((s) => (s.license = null));
+    await k.sync();
+    assert.equal((await state()).state, 'none');
+  });
+
   test('выпуск программы ПК: раздаётся только подписанный и целый, файл — только компьютеру зала', async () => {
     const k = await linkedPair('updates', 1);
     const exe = Buffer.from('MZ'.repeat(5000));

@@ -107,16 +107,17 @@ export class License {
     if (p.v !== 1 || !Number.isFinite(Date.parse(p.until)) || !Number.isFinite(Date.parse(p.issuedAt)) || !Number.isInteger(p.pcs) || p.pcs < 1) throw new HallError('LICENSE_BAD', 'Лицензия заполнена неверно');
     if (appId && p.app !== appId) throw new HallError('LICENSE_BAD', 'Лицензия выдана другому приложению');
     const old = this.current();
-    if (old && Date.parse(p.issuedAt) < Date.parse(old.p.issuedAt)) throw new HallError('LICENSE_OLD', 'Это более старая лицензия, чем уже принятая');
+    // Сравниваем только со своей прежней: кассу могли подключить к другому бизнесу
+    if (old && old.p.app === p.app && Date.parse(p.issuedAt) < Date.parse(old.p.issuedAt)) throw new HallError('LICENSE_OLD', 'Это более старая лицензия, чем уже принятая');
     const now = this.now();
     // Время выдачи подписано сайтом — ему верим больше, чем часам кассы: они могли однажды уйти на годы вперёд, и касса
     // считала бы срок вышедшим навсегда. Повтор той же лицензии «виденное» время не отматывает
-    const fresh = !old || Date.parse(p.issuedAt) > Date.parse(old.p.issuedAt);
+    const fresh = !old || old.p.app !== p.app || Date.parse(p.issuedAt) > Date.parse(old.p.issuedAt);
     this.save({ payload, signature, fetchedAt: now, maxSeen: fresh ? Date.parse(p.issuedAt) : Math.max(now, old.stored.maxSeen) });
     return this.status();
   }
 
-  /** Забыть лицензию (касса отключена от сайта или подключена к другому) */
+  /** Забыть лицензию: сайт, к которому подключена касса, их не выдаёт */
   clear(): void {
     this.db.run(`DELETE FROM settings WHERE key = 'license'`);
   }
@@ -146,6 +147,8 @@ export class License {
     const until = Date.parse(cur.p.until);
     const left = Math.ceil((until - eff) / DAY);
     const base = { pcs: cur.p.pcs, until, plan: cur.p.state };
+    // Кассу отключили от сайта: продлевать лицензию некому, но неделю она ещё работает — успеть подключить обратно
+    const alone = !this.db.get(`SELECT 1 FROM settings WHERE key = 'cloud.key'`);
     if (eff > until) {
       return {
         state: 'expired',
@@ -153,9 +156,12 @@ export class License {
         message:
           cur.p.state === 'expired'
             ? 'Подписка бизнеса на сайте закончилась: новые сессии не продаются. Продлите подписку — идущие сессии не прерываются.'
-            : 'Лицензия не продлевалась больше недели (нет связи с сайтом): новые сессии не продаются. Проверьте интернет — идущие сессии не прерываются.',
+            : alone
+              ? 'Касса отключена от сайта больше недели: новые сессии не продаются. Подключите её — и продажа сразу включится. Идущие сессии не прерываются.'
+              : 'Лицензия не продлевалась больше недели (нет связи с сайтом): новые сессии не продаются. Проверьте интернет — идущие сессии не прерываются.',
       };
     }
+    if (alone) return { state: 'warn', ...base, message: `Касса отключена от сайта: новые сессии продаются ещё ${left} дн. Подключите её обратно — всё продолжится без перерыва.` };
     if (until - eff <= WARN_DAYS * DAY) return { state: 'warn', ...base, message: `Лицензия не продлевается: осталось ${left} дн. Проверьте связь с сайтом, иначе новые сессии перестанут продаваться.` };
     return { state: 'ok', ...base, message: `Лицензия действует${cur.p.state === 'free' ? '' : ` (подписка: ${cur.p.state})`}, компьютеров по лицензии: ${cur.p.pcs}.` };
   }

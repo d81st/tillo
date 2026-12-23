@@ -142,7 +142,7 @@ impl Hall {
 
     /// Программа ввела код: код сгорает, прежний ключ этого компьютера перестаёт действовать. Не подошёл — пусто
     pub fn claim_code(&mut self, now: i64, code: &str, machine: &str, version: &str) -> Result<Option<Paired>> {
-        let room = self.license.room(now);
+        let room = self.room(now);
         self.write(|c| {
             let own = "SELECT id FROM pcs WHERE pair_code_hash = ?1 AND pair_expires > ?2 AND removed_at IS NULL";
             let id = if let Some(id) = one(c, own, (hash(code), now), |r| r.get(0))? {

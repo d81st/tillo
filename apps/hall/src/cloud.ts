@@ -313,7 +313,6 @@ export class Cloud {
       this.set('key', out.key);
       this.set('app', out.app.name);
       this.set('appId', String(out.app.id ?? ''));
-      this.hall.license.clear();
       this.set('business', out.app.businessName);
       this.set('pairedAt', String(this.hall.now()));
       this.set('revoked', null);
@@ -353,11 +352,13 @@ export class Cloud {
     this.news = null;
   }
 
-  /** Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец */
+  /**
+   * Забыть ключ на этой кассе. На сайте приложение остаётся в списке — отключить его там может владелец.
+   * Лицензия остаётся и доживает свою неделю (решение владельца 23.12): подключили обратно — касса и не заметит.
+   */
   unlink(): void {
     this.db.tx(() => {
       for (const k of ['key', 'app', 'appId', 'business', 'pairedAt', 'revoked', 'pcsHash', 'lastOkAt', 'pricesVersion', 'pricesHash', 'productsHash', 'staffHash']) this.set(k, null);
-      this.hall.license.clear();
       this.staff?.dropCloud();
       this.hall.releaseSitePrices();
     });
@@ -517,6 +518,8 @@ export class Cloud {
     try {
       const out = await this.call<{ configured: boolean; payload?: string; signature?: string }>('GET', `/license?machine=${encodeURIComponent(this.machine)}`);
       this.lastLicense = now;
+      // Сайт лицензий не выдаёт — прежняя (от другого сайта) не должна однажды запереть кассу
+      if (!out.configured) this.hall.license.clear();
       if (out.configured && out.payload && out.signature) this.hall.license.apply(out.payload, out.signature, Number(this.get('appId')) || null);
       this.licenseError = null;
     } catch (err) {
