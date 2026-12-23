@@ -1,10 +1,11 @@
-import { execFileSync, spawn, type ChildProcess } from 'node:child_process';
+import { execFile, spawn, type ChildProcess } from 'node:child_process';
 import { appendFileSync, existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from 'node:fs';
 import { createServer, connect, type AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { fileURLToPath } from 'node:url';
+import { promisify } from 'node:util';
 import { SimPc } from '../../src/sim.js';
 import { contractProblems, fakeSite } from '../../src/site.fake.js';
 import { random } from './rnd.js';
@@ -69,9 +70,15 @@ async function freePort(): Promise<number> {
   });
 }
 
+/**
+ * Проверка ПИН берёт 16 МБ. Linux после первого раза оставляет такой буфер потоку про запас, и память растёт ступеньками по 16 МБ,
+ * хотя касса её вернула: 30 → 128 МБ за сотню входов вместо 14 → 16. Своя утечка за ними не видна. Windows отдаёт сразу.
+ */
+const GIVE_BACK = WIN ? {} : { MALLOC_MMAP_THRESHOLD_: String(2 ** 20) };
+
 async function boot() {
   const began = Date.now();
-  child = spawn(EXE, [], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, HALL_DB: db, HALL_PORT: String(port), HALL_DISCOVERY_PORT: '0', HALL_CLOUD_URL: site.url } });
+  child = spawn(EXE, [], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, ...GIVE_BACK, HALL_DB: db, HALL_PORT: String(port), HALL_DISCOVERY_PORT: '0', HALL_CLOUD_URL: site.url } });
   const me = child;
   const hear = (chunk: Buffer) => {
     for (const line of chunk.toString().split('\n').filter(Boolean)) {
@@ -95,7 +102,7 @@ async function boot() {
 
 /** Отказы, которые в живом зале случаются и ошибкой не являются */
 const USUAL = new Set(['PC_BUSY', 'PC_OFFLINE', 'PC_NO_ANSWER', 'NOT_ACTIVE', 'NO_BALANCE', 'GUEST_BUSY', 'PAYMENT_MISMATCH', 'NO_SESSION', 'OUT_OF_STOCK', 'NOT_ENOUGH_CASH', 'UNLIMITED', 'PC_SERVICE', 'OFFLINE', 'CLOUD', 'CLOUD_DOWN', 'TOO_LITTLE', 'NOT_FOUND']);
-const slowest = { ms: 0, path: '' };
+const slowest = { ms: 0, path: '', at: 0 };
 
 async function ask(method: string, path: string, body?: unknown): Promise<any | null> {
   const from = performance.now();
@@ -108,7 +115,7 @@ async function ask(method: string, path: string, body?: unknown): Promise<any | 
     });
     const out = (await r.json()) as any;
     const ms = performance.now() - from;
-    if (ms > slowest.ms) Object.assign(slowest, { ms, path: `${method} ${path}` });
+    if (ms > slowest.ms) Object.assign(slowest, { ms, path: `${method} ${path}`, at: (Date.now() - start) / MIN });
     if (method === 'GET' && path === '/hall') times.push(ms);
     if (r.ok) return out;
     count(`отказ ${out.code}`);
@@ -409,11 +416,11 @@ async function compare(when: string) {
 
 interface Sample { at: number; mb: number; handles: number; threads: number; cpu: number; p50: number; p99: number; db: number }
 const samples: Sample[] = [];
-function measure(): Sample {
+async function measure(): Promise<Sample> {
   let mb = 0, handles = 0, threads = 0, cpu = 0;
   try {
     if (WIN) {
-      const p = JSON.parse(execFileSync('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${child.pid}; @{ m = $p.WorkingSet64; h = $p.HandleCount; t = $p.Threads.Count; c = $p.CPU } | ConvertTo-Json -Compress`]).toString());
+      const p = JSON.parse((await promisify(execFile)('powershell', ['-NoProfile', '-Command', `$p = Get-Process -Id ${child.pid}; @{ m = $p.WorkingSet64; h = $p.HandleCount; t = $p.Threads.Count; c = $p.CPU } | ConvertTo-Json -Compress`])).stdout);
       [mb, handles, threads, cpu] = [p.m / 2 ** 20, p.h, p.t, p.c];
     } else {
       const s = readFileSync(`/proc/${child.pid}/status`, 'utf8');
@@ -554,7 +561,7 @@ function report() {
     `| Карта зала, мс: половина ответов / 99 из 100 | ${grew((s) => s.p50)[0]} / ${grew((s) => s.p99)[0]} | ${grew((s) => s.p50)[1]} / ${grew((s) => s.p99)[1]} |`,
     `| База, МБ | ${early[0]?.db ?? 0} | ${last?.db ?? 0} |`,
     '',
-    `Потоков ${t1}, процессора за последнюю жизнь ${last?.cpu ?? 0} с; самый медленный ответ ${Math.round(slowest.ms)} мс (${slowest.path}).`,
+    `Потоков ${t1}, процессора за последнюю жизнь ${last?.cpu ?? 0} с; самый медленный ответ ${Math.round(slowest.ms)} мс (${slowest.path}, минута ${slowest.at.toFixed(1)}).`,
     '',
     [...counts].sort((a, b) => b[1] - a[1]).map(([k, n]) => `${k} — ${n}`).join('; '),
     ...(problems.length ? ['', '```', ...problems, '```'] : []),
@@ -591,7 +598,7 @@ try {
     }
     if (Date.now() > nextCheck) {
       await alone(() => compare('сверка'));
-      const s = measure();
+      const s = await measure();
       samples.push(s);
       if (samples.length % 5 === 1) console.log(`${stamp()} память ${s.mb} МБ, файлов ${s.handles}, карта зала ${s.p50}/${s.p99} мс, база ${s.db} МБ, сессий ${counts.get('сессия') ?? 0}, смен ${money.shifts}, наличных ${money.drawer}`);
       nextCheck = Date.now() + MIN * PACE;
