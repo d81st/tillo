@@ -29,13 +29,21 @@ function startRedirectOnly(target: string) {
   server.listen(config.port, () => console.log(`Redirect-only mode: all requests → ${base}`));
 }
 
+// Журнал некому читать (труба закрыта) — работаем без него: касса важнее строк в журнале
+for (const out of [process.stdout, process.stderr]) out.on('error', () => {});
+
 // Фоновая задача упала (сеть, база) — пишем в лог, но сервер продолжает отвечать
 process.on('unhandledRejection', (err) => {
   console.error('Unhandled rejection:', err instanceof Error ? err.message : err);
   void reportFailure('фоновая задача', err);
 });
 // Непойманное исключение — процесс в неизвестном состоянии: сообщаем и выходим, Render поднимет сервер заново
+let dying = false;
 process.on('uncaughtException', (err) => {
+  // Уже умираем, и упало снова (например, сам журнал) — выходим сразу: иначе ошибка порождает ошибку, и вместо перезапуска сервер
+  // крутится на месте, занимая весь процессор и память (учебник, глава 69)
+  if (dying) process.exit(1);
+  dying = true;
   console.error('Uncaught exception:', err);
   void Promise.race([reportFailure('сервер остановился', err), new Promise((r) => setTimeout(r, 3000))]).finally(() => process.exit(1));
 });
@@ -78,6 +86,9 @@ async function main() {
     if (stopping) return;
     stopping = true;
     console.log(`${signal} received, shutting down…`);
+    // Соединение, которое освободилось уже после начала остановки (живой канал, последний ответ), само не закроется ещё минуту —
+    // и вместо аккуратной остановки нас через 10 секунд обрывал бы запасной выход
+    setInterval(() => server.server.closeIdleConnections(), 100).unref();
     void server.close().finally(() => {
       pool.end().finally(() => process.exit(0));
     });

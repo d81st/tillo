@@ -8,7 +8,7 @@ export async function setup({ base, rootUser = 'root', rootPass = 'root-password
     if (r.status >= 300) throw new Error(`${path} → ${r.status} ${JSON.stringify(data.json?.data ?? data)}`);
     return data.json;
   };
-  const stamp = Date.now().toString(36);
+  const stamp = Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const root = (await fn('auth/login', { username: rootUser, password: rootPass })).token;
   const biz = await fn('platform/createBusiness', { name: `E2E Клуб ${stamp}`, ownerUsername: `e2e_${stamp}`, ownerFullName: 'Владелец E2E' }, root);
   await fn('platform/billing/setAccess', { businessId: biz.id, free: true }, root);

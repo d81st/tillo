@@ -141,11 +141,22 @@ function keyFor(sig: string): string {
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** Паузы перед повтором вызова, когда ответ не дошёл */
 const RETRY_DELAYS_MS = [500, 1500];
+/** Прошлая попытка ещё выполняется на сервере: паузы, через которые спросить её итог тем же ключом */
+const BUSY_DELAYS_MS = [1000, 2000, 3000, 4000];
+
+/**
+ * 502–504 не от нашего сервера, а от прокси перед ним: сервер перезапускается или оборвал ответ. Это не отказ, а «ответа нет»:
+ * операция могла пройти. Наш ответ узнаём по номеру сборки.
+ */
+const lost = (res: Response) => res.status >= 502 && res.status <= 504 && !res.headers.get('X-Tillo-Build');
+const codeOf = async (res: Response): Promise<string | undefined> => (res.status === 409 ? ((await res.clone().json().catch(() => null)) as { json?: { data?: { code?: string } } } | null)?.json?.data?.code : undefined);
 
 async function retrying(send: () => Promise<Response>): Promise<Response> {
   for (let attempt = 0; ; attempt++) {
     try {
-      return await send();
+      const res = await send();
+      if (lost(res)) throw new TypeError(`Прокси: ${res.status}`);
+      return res;
     } catch (err) {
       if (attempt >= RETRY_DELAYS_MS.length || !navigator.onLine) throw err;
       await sleep(RETRY_DELAYS_MS[attempt]);
@@ -207,7 +218,18 @@ export async function rpcFetch(request: Request): Promise<Response> {
     if (sig && key) unsureKeys.set(sig, { key, at: Date.now() });
     throw new ApiError(0, navigator.onLine ? 'Сервер недоступен. Повторите попытку.' : 'Нет связи с интернетом', 'OFFLINE');
   }
-  if (sig) unsureKeys.delete(sig);
+  // Связь оборвалась, а сервер ещё работает над первой попыткой: ждём её итог, а не говорим кассиру «нажмите ещё раз»
+  let busy = key ? (await codeOf(res)) === 'IDEMPOTENCY_IN_PROGRESS' : false;
+  for (let i = 0; busy && i < BUSY_DELAYS_MS.length; i++) {
+    await sleep(BUSY_DELAYS_MS[i]);
+    const next = await send().catch(() => null);
+    if (!next || lost(next)) continue;
+    res = next;
+    busy = (await codeOf(res)) === 'IDEMPOTENCY_IN_PROGRESS';
+  }
+  // Итог неизвестен — ключ помним: следующее нажатие спросит о той же операции, а не проведёт вторую
+  if (sig && key && busy) unsureKeys.set(sig, { key, at: Date.now() });
+  else if (sig) unsureKeys.delete(sig);
   // Неверный пароль при входе — ответ, а не истёкшая сессия: обновлять нечего
   if (res.status === 401 && !LOGIN_FN.test(new URL(request.url, location.href).pathname)) {
     if (await refreshToken()) res = await send();

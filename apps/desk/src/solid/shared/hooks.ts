@@ -3,7 +3,7 @@ import { createStore, reconcile } from 'solid-js/store';
 import { QueryObserver, type QueryObserverOptions, type QueryObserverResult } from '@tanstack/query-core';
 import { queryClient } from './query';
 import { errorMessage } from '../../shared/api';
-import { liveConnected, onLive } from './live';
+import { liveConnected, onLive, watchEveryChange } from './live';
 import { onSecond, serverNow } from '../../shared/clock';
 
 /**
@@ -63,6 +63,21 @@ export interface LiveQueryOptions<T, S> {
 const FRESH_MS = 5_000;
 
 /**
+ * Но «свежие» — только если за это время ничего не поменялось. Раздел закрыт — перемену по его темам никто не слушает, и открытый через
+ * секунду он показал бы стол свободным, хотя за ним уже играют. Перемена помечает устаревшим и то, чего сейчас нет на экране: при
+ * открытии оно перечитается (учебник, глава 69).
+ */
+watchEveryChange((topics) => {
+  void queryClient.invalidateQueries({
+    refetchType: 'none',
+    predicate: (q) => {
+      const mine = q.meta?.topics as string[] | undefined;
+      return !!mine && !q.isActive() && (topics === null || mine.some((t) => topics.includes(t)));
+    },
+  });
+});
+
+/**
  * Запрос раздела с общим ключом — одно описание и для страницы (`createLiveQuery(описание)`), и для маршрута, который
  * загружает данные заранее (`prefetch` в описании экрана, app/root.solid.tsx): при наведении на ссылку и при переходе.
  * first — источник, с которым страница открывается (у поиска — пустая строка); без него — источник по умолчанию.
@@ -73,6 +88,7 @@ export const liveData = <T, S = true>(d: LiveData<T, S>) => d;
 /** Что нужно маршруту из описания запроса — подходит любое `LiveData<T, S>` */
 export interface Prefetchable {
   queryKey: readonly unknown[];
+  topics?: string[];
   fetch: (s: never) => Promise<unknown>;
   first?: unknown;
 }
@@ -80,7 +96,7 @@ export interface Prefetchable {
 /** Загрузить заранее в общий кэш: страница потом присоединится к идущему запросу или сразу возьмёт готовые данные */
 export function prefetchLive(d: Prefetchable): void {
   const s = 'first' in d ? d.first : true;
-  void queryClient.prefetchQuery({ queryKey: [...d.queryKey, s], queryFn: () => (d.fetch as (s: unknown) => Promise<unknown>)(s), staleTime: FRESH_MS, gcTime: 5 * 60_000 });
+  void queryClient.prefetchQuery({ queryKey: [...d.queryKey, s], queryFn: () => (d.fetch as (s: unknown) => Promise<unknown>)(s), staleTime: FRESH_MS, gcTime: 5 * 60_000, meta: { topics: d.topics } });
 }
 
 /**
@@ -107,6 +123,7 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
   const optionsFor = (s: S): QueryObserverOptions<T, Error> => ({
     queryKey: opts.queryKey ? [...opts.queryKey, s] : ['live', own, s],
     queryFn: () => opts.fetch(s),
+    meta: { topics: opts.topics },
     // Без общего ключа данные нужны только этому экрану: ушёл — запись в кэше не держим
     gcTime: opts.queryKey ? 5 * 60_000 : 0,
     // Только что загруженное маршрутом заранее не перечитываем второй раз; живые темы и опрос — как обычно

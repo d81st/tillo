@@ -31,11 +31,20 @@ let attempt = 0;
 let started = false;
 
 const BACKOFF_MS = [1000, 2000, 5000, 10_000, 30_000];
+/** Сервер перезапустился — каналы закрылись у всех сразу. Возвращаемся вразнобой, иначе все экраны перечитывают всё в одну секунду */
+const SPREAD_MS = 3000;
 /** Последний экран ушёл — поток держим ещё немного: переход между разделами не рвёт его */
 const IDLE_MS = 5000;
 const HIDDEN_MS = 60_000;
 
+let onEvery: ((topics: string[] | null) => void) | null = null;
+/** Каждая перемена, даже если её раздел сейчас не открыт (null — могли пропустить что угодно): кэш помечает своё устаревшим */
+export function watchEveryChange(fn: (topics: string[] | null) => void): void {
+  onEvery = fn;
+}
+
 function notify(reason: LiveReason, topics?: string[]) {
+  onEvery?.(reason === 'reset' ? null : (topics ?? []));
   for (const l of [...listeners]) {
     if (reason === 'reset' || topics?.some((t) => l.topics.has(t))) l.fn(reason);
   }
@@ -55,8 +64,9 @@ function stop() {
 
 function scheduleRetry() {
   setConnected(false);
+  onEvery?.(null);
   if (retryTimer || !wanted()) return;
-  const wait = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)];
+  const wait = BACKOFF_MS[Math.min(attempt++, BACKOFF_MS.length - 1)] * (0.5 + Math.random());
   retryTimer = setTimeout(() => {
     retryTimer = null;
     if (navigator.onLine) void connect();
@@ -124,11 +134,15 @@ async function connect(): Promise<void> {
         }
       }
     }
-    // Сервер закрыл поток (раз в 10 минут или перезапуск) — сразу заново, пропущенное дошлёт
+    // Сервер закрыл поток (раз в 10 минут или перезапуск) — заново почти сразу, пропущенное дошлёт
     if (abort === ctl) {
       abort = null;
       setConnected(false);
-      void connect();
+      if (retryTimer) clearTimeout(retryTimer);
+      retryTimer = setTimeout(() => {
+        retryTimer = null;
+        void connect();
+      }, Math.random() * SPREAD_MS);
     }
   } catch {
     if (abort !== ctl) return; // закрыли сами

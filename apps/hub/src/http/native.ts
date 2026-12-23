@@ -9,6 +9,7 @@ import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempoten
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
+import { withClaim } from '../core/lib/claim.js';
 import { collectChanges, countWrite, publishChanges } from '../core/live/index.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { mountServerFns } from './rpc.js';
@@ -266,7 +267,7 @@ async function respond(request: FastifyRequest, reply: FastifyReply, handler: Ha
   }
   let result: unknown;
   // Изменения, отмеченные обработчиком (changed), уходят экранам только после успешного ответа
-  const work = collectChanges(() => handler(request, reply));
+  const work = withClaim(claim && { ...claim.owner, key: claim.key }, () => collectChanges(() => handler(request, reply)));
   try {
     result = await work.result;
   } catch (err) {

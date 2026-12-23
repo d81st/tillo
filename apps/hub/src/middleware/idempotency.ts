@@ -13,7 +13,8 @@ type Claimable = IncomingMessage & { [CLAIMED]?: true };
  * Ключ повтора (как Idempotency-Key у Stripe). Экран прикладывает к изменяющему запросу случайный ключ;
  * если связь оборвалась и запрос пришёл ещё раз с тем же ключом, операция второй раз не проводится:
  * - уже прошла — отдаём сохранённый ответ (заголовок Idempotent-Replayed: true);
- * - ещё идёт — 409, экран подождёт и обновит данные;
+ * - ещё идёт — 409, экран подождёт и спросит тем же ключом ещё раз;
+ * - сервер упал, не успев ответить, — по отметке в транзакции операции (core/lib/claim.ts): прошла — 409 «уже в списке», нет — проводим;
  * - с этим ключом приходил другой запрос — 422 (экран ошибся ключом, ничего не проводим).
  * Запоминается только успешный ответ (2xx): после отказа (нет смены, мало товара) тот же ключ проводит операцию заново.
  * Вызывается из http/native.ts уже в контексте бизнеса сотрудника; без ключа, для чтения и без бизнеса — запрос проводится как обычно.
@@ -41,7 +42,10 @@ export async function claimRequest(req: IncomingMessage, user: AuthUser | undefi
   const claim = await claimKey(owner, key, requestHash(method, url, body));
   if (claim.kind === 'replay') return { owner, key, replay: { status: claim.status, body: claim.body } };
   if (claim.kind === 'busy') {
-    throw new HttpError(409, 'Эта операция уже выполняется — подождите секунду и обновите экран', 'IDEMPOTENCY_IN_PROGRESS');
+    throw new HttpError(409, 'Прошлое нажатие ещё выполняется. Подождите немного и нажмите ещё раз — дважды операция не пройдёт', 'IDEMPOTENCY_IN_PROGRESS');
+  }
+  if (claim.kind === 'applied') {
+    throw new HttpError(409, 'Операция прошла, но ответ потерялся: сервер перезапускался. Она уже в списке — второй раз не проводите', 'IDEMPOTENCY_APPLIED');
   }
   if (claim.kind === 'mismatch') {
     throw new HttpError(422, 'Прошлое нажатие могло пройти: закройте окно, проверьте и повторите', 'IDEMPOTENCY_MISMATCH');

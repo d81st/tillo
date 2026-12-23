@@ -1,5 +1,6 @@
 import { randomBytes, scrypt, timingSafeEqual } from 'node:crypto';
 import bcrypt from 'bcryptjs';
+import { withoutConnection } from '../../db/pool.js';
 
 /**
  * Пароли (учебник, глава 32). Новые — scrypt из Node: считается в пуле потоков, а не на основном потоке, и сервер,
@@ -15,10 +16,22 @@ const P = 1;
 const KEY_LEN = 32;
 const MAXMEM = 64 * 1024 * 1024;
 
+/**
+ * Очередь подсчётов: по одному. Смена входит разом — иначе четыре потока считают хеши и отбирают процессор у касс, а общее время входов
+ * от этого не меньше. База в это время не занята (withoutConnection).
+ */
+let queue: Promise<unknown> = Promise.resolve();
+
 function derive(password: string, salt: Buffer, n: number, r: number, p: number, len: number): Promise<Buffer> {
-  return new Promise((resolve, reject) =>
-    scrypt(password.normalize('NFKC'), salt, len, { N: n, r, p, maxmem: MAXMEM }, (err, key) => (err ? reject(err) : resolve(key))),
-  );
+  const count = () =>
+    new Promise<Buffer>((resolve, reject) =>
+      scrypt(password.normalize('NFKC'), salt, len, { N: n, r, p, maxmem: MAXMEM }, (err, key) => (err ? reject(err) : resolve(key))),
+    );
+  return withoutConnection(() => {
+    const mine = queue.then(count);
+    queue = mine.catch(() => undefined);
+    return mine;
+  });
 }
 
 /** Хеш нового пароля: scrypt$<log2 N>$<r>$<p>$<соль>$<ключ> */

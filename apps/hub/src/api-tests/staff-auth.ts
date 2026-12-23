@@ -221,4 +221,16 @@ export default function staffAuthTests() {
     assert.equal(all.length, 20);
     assert.ok(Date.now() - t0 < 10_000, `заняло ${Date.now() - t0} мс`);
   });
+
+  test(251, 'вход: пока считаются пароли, кассы работают — база ими не занята', async () => {
+    const logins = Promise.all(Array.from({ length: 10 }, () => authFn('login', { username: 'op', password: 'secret1' }).then((r) => r.status)));
+    await new Promise((r) => setTimeout(r, 150));
+    // Очередь паролей стоит, а системные соединения свободны: проверка входа каждого запроса идёт через них
+    const busy = await pool.query<{ n: number }>(`SELECT COUNT(*)::int AS n FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%'`);
+    const t0 = Date.now();
+    await Promise.all(Array.from({ length: 12 }, () => rpc().shifts.current()));
+    assert.ok(Date.now() - t0 < 1_500, `кассы ждали ${Date.now() - t0} мс`);
+    assert.equal(busy.rows[0].n, 0);
+    assert.deepEqual([...new Set(await logins)], [200]);
+  });
 }

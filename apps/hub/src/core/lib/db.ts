@@ -1,5 +1,6 @@
 import type pg from 'pg';
 import { pool } from '../../db/pool.js';
+import { markApplied } from './claim.js';
 
 export type Db = pg.Pool | pg.PoolClient;
 
@@ -27,6 +28,7 @@ async function once<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   try {
     await client.query('BEGIN');
     const result = await fn(client);
+    await markApplied(client);
     await client.query('COMMIT');
     return result;
   } catch (err) {

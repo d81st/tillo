@@ -82,6 +82,24 @@ export default function rpcTests() {
     assert.equal((await send('key-sale-0001', water)).replayed, null);
     assert.equal(await count(), before + 3);
     assert.equal((await send('bad key!', water)).status, 400);
+
+    // Сервер упал, не успев запомнить ответ: строка «в работе» от прошлого запуска. Как было дело, знает отметка в транзакции продажи
+    const crashed = (applied: boolean, age: string) =>
+      pool.query(`UPDATE idempotency_keys SET status = NULL, response = NULL, boot = 'прошлый запуск', created_at = now() - $1::interval, applied_at = CASE WHEN $2 THEN applied_at END WHERE key = 'key-sale-0002'`, [age, applied]);
+    assert.ok((await pool.query(`SELECT applied_at FROM idempotency_keys WHERE key = 'key-sale-0002'`)).rows[0].applied_at, 'продажа отметила свой ключ');
+    // Только что — старый сервер при выкатке ещё может доделать: ждём
+    await crashed(true, '5 seconds');
+    assert.equal((await send('key-sale-0002', water)).data.code, 'IDEMPOTENCY_IN_PROGRESS');
+    // Записалась — второй раз не проводим и говорим об этом
+    await crashed(true, '1 minute');
+    assert.equal((await send('key-sale-0002', water)).data.code, 'IDEMPOTENCY_APPLIED');
+    assert.equal(await count(), before + 3);
+    // Не записалась — повтор её проводит, и ровно один раз, сколько ни жми
+    await crashed(false, '1 minute');
+    const retry = await Promise.all([1, 2, 3].map(() => send('key-sale-0002', water)));
+    assert.ok(retry.some((r) => r.status === 200) && retry.every((r) => r.status === 200 || r.data.code === 'IDEMPOTENCY_IN_PROGRESS'));
+    assert.equal(await count(), before + 4);
+    assert.equal((await send('key-sale-0002', water)).replayed, 'true');
   });
 
   test(70, 'серверные функции (oRPC): вход, модуль, права, вход данных, контекст бизнеса, ключ повтора, живые темы', async () => {

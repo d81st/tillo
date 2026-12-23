@@ -17,6 +17,10 @@ type DbMode = { businessId: number | null; userId: number | null; bypass: boolea
 interface DbContext extends DbMode {
   client: pg.PoolClient | null;
   released: boolean;
+  /** Идёт транзакция: соединение отдавать нельзя */
+  inTx: boolean;
+  /** Контекст, внутри которого открыт этот */
+  outer: DbContext | undefined;
   /**
    * Очередь запросов соединения. Код часто запускает запросы параллельно (Promise.all), а соединение
    * у запроса клуба одно: pg и так выполняет их по одному, но предупреждает, что в pg@9 это перестанет
@@ -29,9 +33,11 @@ interface DbContext extends DbMode {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function serialQuery(ctx: DbContext, args: any[]): Promise<unknown> {
   const client = ctx.client!;
+  if (args[0] === 'BEGIN') ctx.inTx = true;
   const run = () => timed(args, () => (client.query as (...a: unknown[]) => Promise<unknown>)(...args));
   const result = ctx.tail.then(run, run);
   ctx.tail = result.catch(() => undefined);
+  if (args[0] === 'COMMIT' || args[0] === 'ROLLBACK') ctx.tail = ctx.tail.then(() => void (ctx.inTx = false));
   return result;
 }
 
@@ -157,12 +163,34 @@ function borrowed(ctx: DbContext): pg.PoolClient {
 async function runIn<T>(mode: DbMode, fn: () => Promise<T>): Promise<T> {
   const outer = storage.getStore();
   const client = await checkout(mode, !!outer?.client && !outer.released);
-  const ctx: DbContext = { ...mode, client, released: false, tail: Promise.resolve() };
+  const ctx: DbContext = { ...mode, client, released: false, inTx: false, outer: outer?.released ? undefined : outer, tail: Promise.resolve() };
   try {
     return await storage.run(ctx, fn);
   } finally {
     ctx.released = true;
-    client.release();
+    ctx.client?.release();
+  }
+}
+
+/**
+ * Долгая работа без базы посреди запроса (подсчёт хеша пароля — на слабом сервере полсекунды): соединения на это время возвращаются в
+ * пул, а потом берутся снова. Иначе пять человек на входе держат все системные соединения, и сайт ждёт, пока им посчитают пароли
+ * (учебник, глава 69). Внутри транзакции соединение не отдать — работа идёт как есть.
+ */
+export async function withoutConnection<T>(work: () => Promise<T>): Promise<T> {
+  const held: DbContext[] = [];
+  for (let c = storage.getStore(); c; c = c.outer) if (c.client && !c.released) held.push(c);
+  await Promise.all(held.map((c) => c.tail));
+  if (!held.length || held.some((c) => c.inTx)) return work();
+  for (const c of held) {
+    c.client!.release();
+    c.client = null;
+  }
+  try {
+    return await work();
+  } finally {
+    // Сначала наружное: внутреннее, взяв своё, ничего больше не ждёт
+    for (const c of held.reverse()) c.client = await checkout(c, !!c.outer);
   }
 }
 

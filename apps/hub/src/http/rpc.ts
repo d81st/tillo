@@ -8,6 +8,7 @@ import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempoten
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
+import { withClaim } from '../core/lib/claim.js';
 import { collectChanges, countWrite, publishChanges } from '../core/live/index.js';
 
 /**
@@ -131,7 +132,7 @@ async function run<R extends { output: unknown }>(
     reply.header('Idempotent-Replayed', 'true');
     return { output: claim.replay.body, context: {} } as unknown as R;
   }
-  const work = collectChanges(async () => next());
+  const work = withClaim(claim && { ...claim.owner, key: claim.key }, () => collectChanges(async () => next()));
   let result: R;
   try {
     result = await work.result;
