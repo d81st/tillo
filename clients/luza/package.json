@@ -1,0 +1,27 @@
+{
+  "name": "luza",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Пример для клиентов Tillo: сайт и касса выдуманного клуба «Луза» — свой дизайн, данные через API",
+  "scripts": {
+    "types": "openapi-typescript ../../apps/hub/src/core/api/openapi.json -o server/tillo.gen.d.ts",
+    "typecheck": "npm run types && tsc --noEmit",
+    "build": "npm run typecheck && vite build",
+    "test": "node --test \"server/*.test.ts\"",
+    "start": "node server/main.ts",
+    "demo": "node demo.mjs"
+  },
+  "dependencies": {
+    "@fontsource-variable/golos-text": "^5.3.1",
+    "@fontsource/dela-gothic-one": "^5.3.1",
+    "solid-js": "^1.9.20"
+  },
+  "devDependencies": {
+    "@types/node": "^22.0.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3",
+    "vite": "^7.3.8",
+    "vite-plugin-solid": "^2.11.17"
+  }
+}

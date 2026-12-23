@@ -80,6 +80,29 @@ jobs:
       - name: Сервер собирается одним файлом
         run: npm run build --workspace @tillo/hub
 
+  clients:
+    name: Экраны клиентов (clients/) — типы, ESLint, тесты, сборка
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: |
+            package-lock.json
+            clients/*/package-lock.json
+      # ESLint — из корня, пакеты приложения — свои: как у настоящего клиента
+      - run: npm ci
+      # Типы сайта собираются из описания API: сломали договор — сломается и эта сборка
+      - name: Луза
+        working-directory: clients/luza
+        run: npm ci && npm run build && npm test
+      - name: ESLint
+        working-directory: clients
+        run: npx eslint .
+
   packages:
     name: Пакеты и мёртвый код — типы, ESLint, тесты, knip
     runs-on: ubuntu-latest
