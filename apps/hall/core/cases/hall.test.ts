@@ -26,6 +26,13 @@ const MIN = 60_000;
 type Step = { op: string; now: number; operator: string; [k: string]: unknown };
 type Reply = { screens?: unknown[]; ok?: unknown; code?: string; message?: string; broken?: string; changed?: number[] };
 
+/** Поломку базы Node.js и Rust называют разными словами; важно, что сломалось у обоих, — в самом действии и в том, что шло «тем временем» */
+function sameTrouble(want: any, got: any): void {
+  if (!want || !got || typeof want !== 'object' || typeof got !== 'object') return;
+  if (want.broken && got.broken) got.broken = want.broken;
+  for (const k of Object.keys(want)) sameTrouble(want[k], got[k]);
+}
+
 const root = mkdtempSync(join(tmpdir(), 'tillo-evening-'));
 after(() => rmSync(root, { recursive: true, force: true }));
 
@@ -681,7 +688,7 @@ describe('вечера', { concurrency: 3 }, () => {
           const got = same(JSON.parse(line)) as Reply;
           const about = `SEED=${SEED}, вечер ${evening + 1}, часть ${part + 1}, шаг ${i}: ${JSON.stringify(steps[i])}`;
           // Поломка базы у каждого описана своими словами
-          if (want[i].broken && got.broken) got.broken = want[i].broken;
+          sameTrouble(want[i], got);
           assert.deepEqual(got, want[i], about);
           const started = (got.ok as { started?: Reply } | null)?.started;
           const key = `${steps[i].op}: ${started ? (started.code ?? 'ок') : (got.code ?? (got.broken ? 'поломка' : 'ок'))}`;

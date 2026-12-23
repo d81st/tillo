@@ -168,6 +168,7 @@ impl Hall {
     /// Выключить звук на компьютере до конца идущей сессии: у следующего гостя он обычный
     pub fn set_muted(&mut self, by: By, id: PcId, on: bool) -> Result<()> {
         let session = self.write(|c| {
+            pc(c, id)?;
             let session: Option<String> = one(c, "SELECT ext_id FROM sessions WHERE pc_id = ?1 AND status IN ('active', 'paused')", [id], |r| r.get(0))?;
             if on && session.is_none() {
                 return Err(Error::hall(Code::NoSession, "Звук выключают у идущей сессии: компьютер свободен"));

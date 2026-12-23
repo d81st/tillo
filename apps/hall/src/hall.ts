@@ -552,6 +552,7 @@ export class Hall {
 
   /** Выключить или включить звук на компьютере с идущей сессией */
   setMuted(pcId: number, on: boolean, operator: string): void {
+    this.pcRow(pcId);
     const s = this.openSession(pcId);
     if (on && (!s || s.status === 'starting')) throw new HallError('NO_SESSION', 'Звук выключают у идущей сессии: компьютер свободен');
     if (on) this.mutedFor.set(pcId, s!.ext_id);
