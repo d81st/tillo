@@ -68,7 +68,7 @@ export async function paySupplier(
   db: Db,
   a: { supplierId: number; supplierName: string; amount: number; method: 'cash' | 'card'; receiptId: number | null; note: string; user: AuthUser },
 ): Promise<{ paymentId: number; expenseId: number }> {
-  const shift = await getOpenShift(db);
+  const shift = await getOpenShift(db, 'money');
   if (a.method === 'cash' && !shift) throw new HttpError(400, 'Смена не открыта — оплатить из кассы нельзя. Откройте смену или оплатите картой.', 'NO_SHIFT', 'method');
   const e = await db.query<{ id: number }>(
     `INSERT INTO expenses (amount, category, payment_method, comment, shift_id, created_by)

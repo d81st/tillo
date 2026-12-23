@@ -11,6 +11,7 @@
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:migrate:prod": "node --enable-source-maps dist/migrate.js",
+    "evening": "node --import tsx --test src/evening.long.ts",
     "openapi": "node --import tsx scripts/openapi.mjs",
     "lint": "eslint ."
   },

@@ -43,6 +43,22 @@ export function saleLabelSql(): string {
 }
 
 /**
+ * «Откуда чек»: дело отрасли, которое само пробило продажу (заказ магазина и кафе, выезд из номера). Чек удаляют — дело обязано
+ * узнать: иначе заказ навсегда «оплачен», хотя денег и чека нет.
+ */
+export interface SaleOrigin {
+  /** Чек этого дела удалять нельзя — почему (null — можно) */
+  blocker?(db: Db, saleId: number): Promise<string | null>;
+  /** Чек удалён (в той же транзакции) */
+  deleted?(db: Db, saleId: number, reason: string): Promise<void>;
+}
+const origins: SaleOrigin[] = [];
+export function registerSaleOrigin(o: SaleOrigin): void {
+  if (!origins.includes(o)) origins.push(o);
+}
+export const saleOrigins = (): readonly SaleOrigin[] => origins;
+
+/**
  * «Чужая касса» (ядро + модули, шаг 7): продажи, которые пришли из кассы модуля (касса ПК-зала) — их деньги и смена
  * в той кассе. В продаже — sales.kept_by = ключ модуля; на сайте такой чек не удаляют и не возвращают, а говорят где.
  */

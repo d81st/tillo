@@ -7358,6 +7358,7 @@
               "enum": [
                "card",
                "cash",
+               "certificate",
                "debt",
                "membership",
                "mixed",
@@ -7602,6 +7603,7 @@
             "enum": [
              "card",
              "cash",
+             "certificate",
              "debt",
              "membership",
              "mixed",
@@ -7718,6 +7720,10 @@
             }
            ]
           },
+          "refundable": {
+           "type": "number",
+           "description": "Больше этого деньгами не вернуть: по чеку в долг, который списали, клиент заплатил не всё"
+          },
           "blocker": {
            "anyOf": [
             {
@@ -7788,6 +7794,7 @@
           "createdAt",
           "total",
           "paymentMethod",
+          "refundable",
           "blocker",
           "items",
           "returns"
@@ -7896,6 +7903,9 @@
           "total": {
            "type": "number"
           },
+          "money": {
+           "type": "number"
+          },
           "method": {
            "enum": [
             "card",
@@ -7906,6 +7916,7 @@
          "required": [
           "id",
           "total",
+          "money",
           "method"
          ]
         }
@@ -13067,6 +13078,7 @@
            "enum": [
             "card",
             "cash",
+            "certificate",
             "debt",
             "membership",
             "mixed",
@@ -16174,6 +16186,7 @@
            "enum": [
             "card",
             "cash",
+            "certificate",
             "debt",
             "membership",
             "mixed",
@@ -21853,7 +21866,15 @@
            "type": "number"
           },
           "paymentMethod": {
-           "type": "string"
+           "enum": [
+            "card",
+            "cash",
+            "certificate",
+            "debt",
+            "membership",
+            "mixed",
+            "online"
+           ]
           },
           "debtAmount": {
            "type": "number"
@@ -33579,6 +33600,7 @@
         "enum": [
          "card",
          "cash",
+         "certificate",
          "debt",
          "membership",
          "mixed",

@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { audit, businessDayRange, changed, getOpenShift, HttpError, num, pool, query, withTx, type AuthUser, type Db } from '@hub/kit';
+import { assertShiftNotClosed, audit, businessDayRange, changed, getOpenShift, HttpError, num, pool, query, withTx, type AuthUser, type Db } from '@hub/kit';
 import type { entrySchema, staffPaySchema } from './payroll.schema.js';
 import type { EntryKind, PayrollEntry, PayrollRow, PayrollView } from './payroll.types.js';
 
@@ -171,18 +171,19 @@ export async function addEntry(d: z.infer<typeof entrySchema>, actor: AuthUser) 
   const money = d.kind === 'advance' || d.kind === 'payout';
   if (money && !d.method) throw new HttpError(400, 'Выберите, чем платите: наличными из кассы или переводом', 'VALIDATION', 'method');
   if ((d.kind === 'bonus' || d.kind === 'penalty') && d.note.length < 2) throw new HttpError(400, `Укажите, за что ${d.kind === 'bonus' ? 'премия' : 'штраф'}`, 'VALIDATION', 'note');
-  if (d.kind === 'payout') {
-    const cur = (await payroll(d.month, d.userId)).rows[0];
-    const due = cur?.due ?? 0;
-    if (d.amount > due) throw new HttpError(400, due > 0 ? `К выплате только ${due.toLocaleString('ru-RU')} сум — больше не выплатить (для этого есть аванс)` : 'К выплате ничего нет — оформите аванс', 'OVERPAY', 'amount');
-  }
   const id = await withTx(async (client) => {
     const u = await staffMember(client, d.userId);
+    if (d.kind === 'payout') {
+      // Выплаты одному человеку — по очереди: две одновременно не выдадут остаток дважды
+      await client.query(`SELECT pg_advisory_xact_lock(hashtext('payroll'), $1)`, [d.userId]);
+      const due = (await payroll(d.month, d.userId)).rows[0]?.due ?? 0;
+      if (d.amount > due) throw new HttpError(400, due > 0 ? `К выплате только ${due.toLocaleString('ru-RU')} сум — больше не выплатить (для этого есть аванс)` : 'К выплате ничего нет — оформите аванс', 'OVERPAY', 'amount');
+    }
     const { period } = await monthRange(client, d.month);
     let expenseId: number | null = null;
     let shiftId: number | null = null;
     if (money) {
-      const shift = await getOpenShift(client);
+      const shift = await getOpenShift(client, 'money');
       if (d.method === 'cash' && !shift) throw new HttpError(400, 'Смена не открыта — выдать наличные из кассы нельзя. Откройте смену или выплатите переводом.', 'NO_SHIFT', 'method');
       shiftId = shift?.id ?? null;
       const e = await client.query<{ id: number }>(
@@ -208,16 +209,16 @@ export async function addEntry(d: z.infer<typeof entrySchema>, actor: AuthUser) 
 /** Отменить запись: деньги (аванс, выплата) возвращаются в кассу — их расход удаляется, если смена ещё не сдана */
 export async function voidEntry(id: number, actorId: number) {
   const month = await withTx(async (client) => {
-    const { rows } = await client.query<{ user_id: number; period: string; kind: EntryKind; amount: string; expense_id: number | null; voided_at: Date | null; shift_status: string | null }>(
-      `SELECT e.user_id, to_char(e.period, 'YYYY-MM') AS period, e.kind, e.amount, e.expense_id, e.voided_at, sh.status AS shift_status
-       FROM payroll_entries e LEFT JOIN expenses x ON x.id = e.expense_id LEFT JOIN shifts sh ON sh.id = x.shift_id
+    const { rows } = await client.query<{ user_id: number; period: string; kind: EntryKind; amount: string; expense_id: number | null; voided_at: Date | null; shift_id: number | null }>(
+      `SELECT e.user_id, to_char(e.period, 'YYYY-MM') AS period, e.kind, e.amount, e.expense_id, e.voided_at, x.shift_id
+       FROM payroll_entries e LEFT JOIN expenses x ON x.id = e.expense_id
        WHERE e.id = $1 FOR UPDATE OF e`,
       [id],
     );
     const e = rows[0];
     if (!e) throw new HttpError(404, 'Запись не найдена');
     if (e.voided_at) throw new HttpError(409, 'Запись уже отменена', 'VOIDED');
-    if (e.shift_status && e.shift_status !== 'open') throw new HttpError(400, 'Деньги выданы в сданную смену — отменить нельзя. Запишите штраф или удержание в следующем месяце.', 'SHIFT_CLOSED');
+    await assertShiftNotClosed(client, e.shift_id, 'Деньги выданы в сданную смену — отменить нельзя. Запишите штраф или удержание в следующем месяце.');
     if (e.expense_id) {
       await client.query('UPDATE expenses SET deleted_at = now(), deleted_by = $1 WHERE id = $2 AND deleted_at IS NULL', [actorId, e.expense_id]);
       // Расходы видят экраны раздела «Расходы» (живые данные)

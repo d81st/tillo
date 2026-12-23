@@ -132,3 +132,13 @@ export function resetLive(): void {
   for (const ch of channels.values()) if (ch.timer) clearTimeout(ch.timer);
   channels.clear();
 }
+
+/**
+ * Сколько раз в бизнесе что-то записали с запуска сервера. По этому числу шапка понимает, что посчитанное устарело: отметки времени
+ * в базе не годятся — две отмены в одну секунду выглядят как одна, а исправленный долг времени не оставляет.
+ */
+const writes = new Map<number, number>();
+export function countWrite(businessId: number | null | undefined): void {
+  if (businessId) writes.set(businessId, (writes.get(businessId) ?? 0) + 1);
+}
+export const writesOf = (businessId: number | null): number => (businessId ? (writes.get(businessId) ?? 0) : 0);

@@ -88,11 +88,12 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
     const q = qtyOf(it);
     const left = it.qty - it.returnedQty;
     if (q <= 0) return 0;
-    return q === left ? it.amount - it.refunded : Math.round((it.amount * q) / it.qty);
+    return Math.round((it.amount * (it.returnedQty + Math.min(q, left))) / it.qty) - it.refunded;
   };
   const chosen = () => (d()?.items ?? []).filter((it) => qtyOf(it) > 0);
   const over = () => chosen().find((it) => qtyOf(it) > it.qty - it.returnedQty);
-  const total = () => chosen().reduce((s, it) => s + amountOf(it), 0);
+  /** На руки — не больше, чем клиент за чек заплатил: списанный долг деньгами не возвращают */
+  const total = () => Math.min(d()?.refundable ?? 0, chosen().reduce((s, it) => s + amountOf(it), 0));
   const set = (id: number, p: Partial<Pick>) => setPicks(id, (x) => ({ qty: x?.qty ?? '', restock: x?.restock ?? true, ...p }));
   const ready = () => !!d() && !d()!.blocker && chosen().length > 0 && !over() && reason().trim().length >= 2;
   const qtyText = (w: boolean, q: number) => (w ? `${kgText(q)} кг` : `${q} шт`);
@@ -103,7 +104,7 @@ function ReturnForm(props: { saleId: number; readOnly?: boolean; onBack?: () => 
     const how = m();
     const r = await run(
       () => rpc.sales.createReturn({ id: props.saleId, items: chosen().map((it) => ({ saleItemId: it.id, qty: qtyOf(it), restock: picks[it.id]?.restock ?? true })), method: how, reason: reason().trim() }),
-      { success: `Возврат ${formatUZS(t)} — ${how === 'cash' ? 'отдайте наличные из кассы' : 'верните на карту покупателя'}` },
+      { success: t > 0 ? `Возврат ${formatUZS(t)} — ${how === 'cash' ? 'отдайте наличные из кассы' : 'верните на карту покупателя'}` : 'Товар принят. Деньги не выдавайте: долг по этому чеку был списан' },
     );
     if (r) props.onDone();
   }

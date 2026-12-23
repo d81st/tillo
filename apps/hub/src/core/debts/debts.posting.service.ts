@@ -13,10 +13,10 @@ import type { AuthUser } from '../../middleware/auth.js';
 
 export async function correctDebt(id: number, b: z.infer<typeof correctDebtSchema>, user: AuthUser) {
   const out = await withTx(async (client) => {
+    await client.query('SELECT id FROM debts WHERE id = $1 FOR UPDATE', [id]);
     const cur = await client.query(`SELECT x.* FROM (${DEBT_ROWS}) x WHERE x.id = $1`, [id]);
     const d = cur.rows[0];
     if (!d) throw new HttpError(404, 'Долг не найден');
-    await client.query('SELECT id FROM debts WHERE id = $1 FOR UPDATE', [id]);
     const remaining = num(d.remaining);
     if (b.amount > remaining) throw new HttpError(400, `Можно уменьшить не больше остатка (${remaining})`, 'VALIDATION', 'amount');
     // Ошибку в только что записанном долге (сегодня, без оплат) исправляют свободно;
@@ -38,7 +38,7 @@ export async function createDebt(b: z.infer<typeof createDebtSchema>, user: Auth
   const out = await withTx(async (client) => {
     const customerId = (await resolveCustomer(client, b))!;
     const credit = await assertCanLend(client, user, customerId, b.amount, b.overrideReason);
-    const shift = await getOpenShift(client);
+    const shift = await getOpenShift(client, 'money');
     const { rows } = await client.query<{ id: number }>(
       `INSERT INTO debts (customer_id, amount, reason, due_date, source, shift_id, created_by)
        VALUES ($1, $2, $3, $4, 'manual', $5, $6) RETURNING id`,

@@ -1,5 +1,6 @@
 import { dueCustomersCount } from '../lib/credit.js';
 import { num } from '../lib/db.js';
+import { writesOf } from '../live/index.js';
 import { pool, query } from '../../db/pool.js';
 import { coreNumbers, outstandingDebts } from './reports.core.js';
 import { shiftFilter } from './reports.shift.js';
@@ -114,7 +115,7 @@ export async function headerMoney(opts: {
     return { today: null, shiftMoney: null, debts: EMPTY_DEBTS };
   }
   const stamp = await moneyStamp();
-  const key = [opts.day, opts.shift?.id ?? 0, opts.shift?.cash_start ?? '', stamp, opts.canSeeMoney ? 1 : 0, opts.debtsOn ? 1 : 0].join(':');
+  const key = [opts.day, opts.shift?.id ?? 0, opts.shift?.cash_start ?? '', stamp, writesOf(opts.businessId), opts.canSeeMoney ? 1 : 0, opts.debtsOn ? 1 : 0].join(':');
   if (opts.businessId != null) {
     const hit = cache.get(opts.businessId);
     if (hit?.key === key) return hit.money;

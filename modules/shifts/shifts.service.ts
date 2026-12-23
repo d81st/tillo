@@ -56,20 +56,22 @@ export async function openShift(b: OpenShiftInput, userId: number) {
 
 /** Инкассация или внесение наличных в кассу открытой смены */
 export async function addCashMovement(b: CashMovementInput, userId: number) {
-  const shift = await requireOpenShift(pool);
-  const { rows } = await query<{ id: number }>(
-    `INSERT INTO cash_movements (shift_id, kind, amount, comment, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
-    [shift.id, b.kind, b.amount, b.comment, userId],
-  );
-  await audit(pool, userId, `cash.${b.kind}`, 'shift', shift.id, null, { amount: b.amount }, b.comment);
-  return ({ id: rows[0].id });
+  return withTx(async (client) => {
+    const shift = await requireOpenShift(client);
+    const { rows } = await client.query<{ id: number }>(
+      `INSERT INTO cash_movements (shift_id, kind, amount, comment, created_by) VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+      [shift.id, b.kind, b.amount, b.comment, userId],
+    );
+    await audit(client, userId, `cash.${b.kind}`, 'shift', shift.id, null, { amount: b.amount }, b.comment);
+    return { id: rows[0].id };
+  });
 }
 
 /** Сдать смену: сверка кассы, ревизия бара, записка следующей смене */
 export async function closeShift(b: CloseShiftInput, user: AuthUser) {
   const doneClose = pickChecklist(b.checklist, (await getSettings(pool)).checklistClose);
   const id = await withTx(async (client) => {
-    const open = await getOpenShift(client, true);
+    const open = await getOpenShift(client, 'close');
     if (!open) throw new HttpError(409, 'Нет открытой смены', 'NO_SHIFT');
     const active = await client.query(
       `SELECT se.id, st.name FROM sessions se JOIN stations st ON st.id = se.station_id

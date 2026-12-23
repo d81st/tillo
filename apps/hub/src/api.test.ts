@@ -29,6 +29,7 @@ import pchallTests from './api-tests/pchall.js';
 import schoolTests from './api-tests/school.js';
 import apiKeyTests from './api-tests/api-keys.js';
 import brandTests from './api-tests/brand.js';
+import moneyTests from './api-tests/money.js';
 import securityTests from './api-tests/security.js';
 
 describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () => {
@@ -53,6 +54,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   schoolTests();
   brandTests();
   apiKeyTests();
+  moneyTests();
   securityTests();
   runTests();
 });

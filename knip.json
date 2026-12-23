@@ -33,6 +33,7 @@
     "apps/hub": {
       "entry": [
         "src/**/*.test.ts",
+        "src/evening.long.ts",
         "src/kit.ts",
         "scripts/*.mjs"
       ],

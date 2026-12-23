@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { audit, type AuthUser, businessDayRange, changed, type Db, HttpError, likeContains, normalizePhone, num, pool, query, requireOpenShift, settle, todayInBusinessTz, withTx } from '@hub/kit';
+import { audit, type AuthUser, businessDayRange, changed, type Db, HttpError, likeContains, normalizePhone, num, payBack, pool, query, requireOpenShift, settle, todayInBusinessTz, withTx } from '@hub/kit';
 import { accrue, monthBounds, recalcEnrollment } from './school.billing.js';
 import type { chargeEditSchema, enrollSchema, enrollmentEditSchema, paySchema, refundSchema, studentSchema } from './school.schema.js';
 import type { Debtor, EnrollmentShort, EnrollmentView, Mark, SchoolSummary, StudentCard, StudentRow } from './school.types.js';
@@ -146,11 +146,7 @@ export async function refund(id: number, d: z.infer<typeof refundSchema>, user: 
     const balance = await balanceOf(db, id);
     if (d.amount > balance) throw new HttpError(400, `Вернуть можно не больше переплаты: ${Math.max(0, balance).toLocaleString('ru-RU')} сум`, 'VALIDATION', 'amount');
     const shift = await requireOpenShift(db);
-    await db.query(
-      `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
-       VALUES ($1, $2, $3, $4, 'tuition', 'refund', 'school_enrollment', $5, $6)`,
-      [user.id, shift.id, d.method, -d.amount, id, d.note || 'Возврат за обучение'],
-    );
+    await payBack(db, { amount: d.amount, method: d.method, source: 'tuition', ref: { type: 'school_enrollment', id }, userId: user.id, shiftId: shift.id, note: d.note || 'Возврат за обучение' });
     // Оплата учителя в «Зарплате» считается из занятий, оплат обучения и ставки группы — экраны «Зарплаты» узнают сами (живые данные)
     changed('payroll');
     await audit(db, user.id, 'school.refund', 'school_enrollment', id, null, { amount: d.amount, method: d.method });

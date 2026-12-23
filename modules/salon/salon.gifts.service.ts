@@ -1,6 +1,6 @@
 import { randomInt } from 'node:crypto';
 import type { z } from 'zod';
-import { audit, type AuthUser, type Db, HttpError, num, pool, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import { audit, type AuthUser, type Db, HttpError, num, payBack, pool, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import type { cancelGiftSchema, sellGiftSchema } from './salon.gifts.schema.js';
 
 /** Время для экрана — строкой ISO (через функцию дата пришла бы датой, а экран считает от строки) */
@@ -92,11 +92,7 @@ export async function cancelGift(id: number, d: z.infer<typeof cancelGiftSchema>
     if (refund > balance) throw new HttpError(400, 'Вернуть можно только неиспользованный остаток', 'VALIDATION', 'refund');
     if (refund > 0) {
       const shift = await requireOpenShift(client);
-      await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
-         VALUES ($1, $2, $3, $4, 'membership', 'refund', 'salon_gift', $5, 'Возврат за сертификат салона')`,
-        [user.id, shift.id, d.refundMethod, -refund, id],
-      );
+      await payBack(client, { amount: refund, method: d.refundMethod, source: 'membership', ref: { type: 'salon_gift', id }, userId: user.id, shiftId: shift.id, note: 'Возврат за сертификат салона' });
     }
     await client.query(
       `UPDATE salon_gift_cards SET status = 'cancelled', balance = balance - $4, cancelled_by = $1, cancelled_at = now(), cancel_reason = $2, refund_amount = $3 WHERE id = $5`,

@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { audit, type AuthUser, type Db, HttpError, num, pool, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import { audit, type AuthUser, type Db, HttpError, num, payBack, pool, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import type { cancelSchema, planSchema, sellSchema } from './memberships.schema.js';
 import type { Membership, MembershipPlan } from './memberships.types.js';
 
@@ -145,11 +145,7 @@ export async function cancelMembership(id: number, d: z.infer<typeof cancelSchem
     if (refund > 0) {
       const shift = await requireOpenShift(client);
       shiftId = shift.id;
-      await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
-         VALUES ($1, $2, $3, $4, 'membership', 'refund', 'membership', $5, 'Возврат за абонемент')`,
-        [user.id, shiftId, d.refundMethod, -refund, id],
-      );
+      await payBack(client, { amount: refund, method: d.refundMethod, source: 'membership', ref: { type: 'membership', id }, userId: user.id, shiftId, note: 'Возврат за абонемент' });
     }
     await client.query(
       `UPDATE customer_memberships SET status = 'cancelled', cancelled_by = $1, cancelled_at = now(), cancel_reason = $2, refund_amount = $3 WHERE id = $4`,
@@ -166,7 +162,7 @@ export async function cancelMembership(id: number, d: z.infer<typeof cancelSchem
  */
 export async function applyMembership(
   db: Db,
-  a: { membershipId: number; sessionId: number; customerId: number | null; customerName: string; stationId: number; minutes: number; timeAmount: number },
+  a: { membershipId: number; sessionId: number; customerId: number | null; customerName: string; stationId: number; minutes: number; timeAmount: number; /** Сколько по счёту ещё не оплачено */ due: number },
 ): Promise<{ minutes: number; amount: number; customerId: number; name: string }> {
   const { rows } = await db.query<{ id: number; customer_id: number; name: string; status: string; minutes_left: number; zone: string; expires_at: Date | null; customer_name: string }>(
     `SELECT m.id, m.customer_id, m.name, m.status, m.minutes_left, m.zone, m.expires_at, c.name AS customer_name
@@ -185,9 +181,15 @@ export async function applyMembership(
     const st = await db.query<{ zone: string }>('SELECT zone FROM stations WHERE id = $1', [a.stationId]);
     if ((st.rows[0]?.zone ?? '') !== m.zone) throw new HttpError(400, `Абонемент только для зоны «${m.zone}»`, 'VALIDATION', 'membershipId');
   }
-  const minutes = Math.min(a.minutes, m.minutes_left);
+  if (a.due <= 0) throw new HttpError(400, 'Время уже оплачено — часы с абонемента не нужны', 'ALREADY_PAID', 'membershipId');
+  let minutes = Math.min(a.minutes, m.minutes_left);
   // Сумма — доля стоимости времени за списанные минуты (ночной тариф, пакет — как насчитала касса)
-  const amount = a.minutes > 0 ? Math.round((a.timeAmount * minutes) / a.minutes) : 0;
+  let amount = a.minutes > 0 ? Math.round((a.timeAmount * minutes) / a.minutes) : 0;
+  // Часть уже внесли деньгами — с абонемента уходят минуты только за остаток
+  if (amount > a.due) {
+    minutes = Math.min(minutes, Math.ceil((a.minutes * a.due) / a.timeAmount));
+    amount = a.due;
+  }
   if (minutes > 0) await db.query('UPDATE customer_memberships SET minutes_left = minutes_left - $1 WHERE id = $2', [minutes, m.id]);
   return { minutes, amount, customerId: m.customer_id, name: m.name };
 }

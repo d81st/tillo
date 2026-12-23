@@ -1,7 +1,7 @@
 import { z } from 'zod';
-import { assertPerm, audit, type AuthUser, can, changed, earnPoints, HttpError, methodLabel, num, redeemPoints, requireOpenShift, setReason, settle, withTx } from '@hub/kit';
+import { assertPerm, assertShiftNotClosed, audit, type AuthUser, can, changed, earnPoints, HttpError, methodLabel, num, payBack, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, setReason, settle, withTx } from '@hub/kit';
 import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDue, discountFromPercent, sessionForgotten } from './sessions.billing.js';
-import { sessionBarTotal, sessionPaid } from './sessions.service.js';
+import { lockSessionDebts, sessionBarTotal, sessionPaid } from './sessions.service.js';
 import { lockActive } from './sessions.context.js';
 import { applyMembership } from '../memberships/index.js';
 import { closeSchema } from './sessions.close.schema.js';
@@ -60,7 +60,8 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       }
     }
     const alreadyPaid = await sessionPaid(client, id);
-    let debtTotal = num(s.debt_amount);
+    const debts = await lockSessionDebts(client, id);
+    let debtTotal = debts.reduce((sum, d) => sum + d.amount, 0);
     // Баллы клиента — скидка «Баллы» на то, что ещё не оплачено (предоплату баллами не меняют на деньги)
     let pointsUsed = 0;
     if (b.loyalty?.redeem) {
@@ -81,7 +82,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
     // Не больше, чем осталось оплатить, — иначе «переплата» ушла бы возвратом живых денег
     let membership: { id: number; minutes: number; amount: number; customerId: number } | null = null;
     if (b.membershipId) {
-      const m = await applyMembership(client, { membershipId: b.membershipId, sessionId: id, customerId: s.customer_id, customerName: s.customer_name ?? '', stationId: s.station_id, minutes, timeAmount: timeFinal });
+      const m = await applyMembership(client, { membershipId: b.membershipId, sessionId: id, customerId: s.customer_id, customerName: s.customer_name ?? '', stationId: s.station_id, minutes, timeAmount: timeFinal, due: totalDue - alreadyPaid - debtTotal });
       membership = { id: b.membershipId, minutes: m.minutes, amount: Math.min(m.amount, Math.max(0, totalDue - alreadyPaid - debtTotal)), customerId: m.customerId };
     }
     const remaining = totalDue - alreadyPaid - debtTotal - (membership?.amount ?? 0);
@@ -118,29 +119,22 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
     } else {
       // Внесено больше, чем к оплате (скидка после предоплаты): сначала уменьшаем долг, затем возврат
       let excess = -remaining;
+      // Уменьшить можно только то, что клиент ещё должен: вернул долг деньгами — деньгами и отдаём
       if (debtTotal > 0) {
-        const debts = await client.query<{ id: number; amount: string }>(
-          `SELECT id, amount FROM debts WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL ORDER BY id DESC FOR UPDATE`,
-          [id],
-        );
         await setReason(client, `Пересчёт сессии #${id}: скидка после предоплаты`);
-        for (const d of debts.rows) {
-          if (excess <= 0) break;
-          const cut = Math.min(excess, num(d.amount));
-          if (cut === num(d.amount)) await client.query('UPDATE debts SET voided_at = now() WHERE id = $1', [d.id]);
+        for (const d of debts) {
+          const cut = Math.min(excess, Math.max(0, d.amount - d.writtenOff - d.paid));
+          if (cut <= 0) continue;
+          if (cut === d.amount) await client.query('UPDATE debts SET voided_at = now() WHERE id = $1', [d.id]);
           else await client.query('UPDATE debts SET amount = amount - $1 WHERE id = $2', [cut, d.id]);
           excess -= cut;
           debtTotal -= cut;
         }
       }
-      if (excess > 0) {
-        refund = excess;
-        await client.query(
-          `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
-           VALUES ($1, $2, $3, $4, $5, 'session', 'refund', 'session', $6, 'Возврат клиенту')`,
-          [endedAt, user.id, shift.id, b.refundMethod, -excess, id],
-        );
-      }
+      // Деньгами — не больше, чем клиент отдал: списанный долг он не платил
+      refund = Math.min(excess, alreadyPaid + debts.reduce((sum, d) => sum + d.paid, 0));
+      debtTotal -= excess - refund;
+      await payBack(client, { amount: refund, method: b.refundMethod, source: 'session', ref: { type: 'session', id }, userId: user.id, shiftId: shift.id, note: 'Возврат клиенту', at: endedAt });
     }
 
     // Баллы за оплату деньгами — за всю сессию (предоплата тоже), минус возврат
@@ -257,9 +251,21 @@ export async function cancelSession(id: number, user: AuthUser, reason: string) 
     if (bar > 0) {
       throw new HttpError(409, 'На сессии есть товары бара — удалите их или закройте сессию с оплатой');
     }
-    // Предоплата возвращается клиенту: платежи и долг сессии аннулируются
+    // Предоплата возвращается клиенту: платежи и долг сессии аннулируются. Долг успели вернуть — отменяется и его оплата.
+    // Онлайн-предоплата уже списана с карты: заявка попадает в «не проведённые» с пометкой «верните деньги гостю»
     await setReason(client, `Сессия #${id} отменена${reason ? `: ${reason}` : ''}`);
-    await client.query(`UPDATE payments SET voided_at = now() WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [id]);
+    const debts = await lockSessionDebts(client, id);
+    const back = await client.query<{ id: number; amount: string; method: string; shift_id: number | null; debt_id: number | null }>(
+      `UPDATE payments SET voided_at = now()
+       WHERE voided_at IS NULL AND ((ref_type = 'session' AND ref_id = $1) OR debt_id = ANY($2::int[]))
+       RETURNING id, amount, method, shift_id, debt_id`,
+      [id, debts.map((d) => d.id)],
+    );
+    for (const p of back.rows) {
+      await assertShiftNotClosed(client, p.shift_id, 'Оплата уже вошла в сданную смену — отменить сессию нельзя, закройте её со скидкой');
+      if (p.debt_id) await queueDebtPaymentVoid(client, { paymentId: p.id, amount: num(p.amount), method: p.method, userId: user.id });
+      else await queueRefund(client, { ref: { type: 'session', id }, amount: num(p.amount), method: p.method, userId: user.id, title: `Сессия #${id} отменена` });
+    }
     await client.query(`UPDATE debts SET voided_at = now() WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [id]);
     await client.query(
       `UPDATE sessions SET status = 'cancelled', ended_at = now(), closed_by = $1, paused_at = NULL,

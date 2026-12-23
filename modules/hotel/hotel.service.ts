@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assertForSale, assertSellable, audit, type AuthUser, can, changed, earnPoints, HttpError, linkLoyaltyEntry, loadForSale, pool, query, redeemPoints, requireOpenShift, resolveCustomer, settle, takeStock, todayInBusinessTz, withTx } from '@hub/kit';
+import { assertForSale, assertSellable, audit, type AuthUser, can, changed, earnPoints, HttpError, linkLoyaltyEntry, loadForSale, payBack, pool, query, redeemPoints, requireOpenShift, resolveCustomer, settle, takeStock, todayInBusinessTz, withTx } from '@hub/kit';
 import { checkoutEnd, quoteStay } from './hotel.bill.js';
 import { stayBill, writeStayNights } from './hotel.nights.js';
 import { guestCheckIn, guestCheckInMany } from './hotel.checkin.js';
@@ -240,6 +240,7 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
       due,
       settlement: due > 0 ? { payments: [{ method: b.method, amount: due }] } : { payments: [] },
       source: 'stay',
+      ref: { type: 'hotel_stay', id },
       saleId,
       user,
       shiftId: shift.id,
@@ -250,11 +251,7 @@ export async function checkout(id: number, b: z.infer<typeof checkoutSchema>, us
     // Баллы за всё проживание, оплаченное деньгами: предоплата и доплата при выезде, минус возврат
     const pointsEarned = await earnPoints(client, { customerId: b.loyalty?.customerId ?? s.customer_id, paid: prepaid + paid.paid - refund, reason: `Гостиница #${id}`, ref: { saleId }, userId: user.id });
     if (refund > 0) {
-      await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, sale_id, note)
-         VALUES ($1, $2, $3, $4, 'stay', 'refund', $5, $6)`,
-        [user.id, shift.id, b.method, -refund, saleId, `Гостиница #${id}: возврат остатка предоплаты`],
-      );
+      await payBack(client, { amount: refund, method: b.method, source: 'stay', ref: { type: 'hotel_stay', id }, saleId, userId: user.id, shiftId: shift.id, note: `Гостиница #${id}: возврат остатка предоплаты` });
     }
     await client.query(
       `UPDATE hotel_stays SET status = 'checked_out', total = $1, sale_id = $2, shift_id = $3, checked_out_at = now(),
@@ -287,6 +284,8 @@ export async function prepay(id: number, b: z.infer<typeof prepaySchema>, user: 
       due: b.amount,
       settlement: { payments: [{ method: b.method, amount: b.amount }] },
       source: 'stay',
+      kind: 'prepaid',
+      ref: { type: 'hotel_stay', id },
       user,
       shiftId: shift.id,
       debtReason: 'Гостиница',
@@ -362,14 +361,10 @@ export async function cancelStay(id: number, b: z.infer<typeof cancelStaySchema>
     if (prepaid > 0 && !b.prepaid) {
       throw new HttpError(409, `По брони внесена предоплата ${prepaid} сум: верните её или оставьте клубу`, 'PREPAID', 'prepaid');
     }
-    if (prepaid > 0 && b.prepaid !== 'keep') {
+    if (prepaid > 0 && b.prepaid && b.prepaid !== 'keep') {
       if (!can(user, 'hotel.pay')) throw new HttpError(403, 'Вернуть предоплату может сотрудник с правом приёма оплаты', 'FORBIDDEN');
       const shift = await requireOpenShift(client);
-      await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, note)
-         VALUES ($1, $2, $3, $4, 'stay', 'refund', $5)`,
-        [user.id, shift.id, b.prepaid, -prepaid, `Гостиница #${id}: возврат предоплаты при отмене`],
-      );
+      await payBack(client, { amount: prepaid, method: b.prepaid, source: 'stay', ref: { type: 'hotel_stay', id }, userId: user.id, shiftId: shift.id, note: `Гостиница #${id}: возврат предоплаты при отмене` });
       await client.query('UPDATE hotel_stays SET prepaid = 0 WHERE id = $1', [id]);
     }
     await client.query(`UPDATE hotel_stays SET status = 'cancelled' WHERE id = $1`, [id]);

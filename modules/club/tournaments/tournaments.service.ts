@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { audit, type AuthUser, can, changed, type Db, getOpenShift, HttpError, num, pool, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import { audit, type AuthUser, can, changed, type Db, getOpenShift, HttpError, num, payBack, pool, query, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import { releaseTournamentHoldsForTournament } from '../bookings/index.js';
 import type { cancelSchema, feeSchema, prizeSchema, teamSchema, tournamentSchema, withdrawSchema } from './tournaments.schema.js';
 import type { Match, Prize, Team, TournamentDetail, Tournament } from './tournaments.types.js';
@@ -211,11 +211,7 @@ async function takeFee(db: Db, t: TournamentRow, teamId: number, d: z.infer<type
 async function refundFee(db: Db, tournamentId: number, team: { id: number; fee_paid: string }, method: 'cash' | 'card', user: AuthUser, shiftId: number | null) {
   const amount = num(team.fee_paid);
   if (amount <= 0) return 0;
-  await db.query(
-    `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
-     VALUES ($1, $2, $3, $4, 'tournament', 'refund', 'tournament', $5, 'Возврат взноса за турнир')`,
-    [user.id, shiftId, method, -amount, tournamentId],
-  );
+  await payBack(db, { amount, method, source: 'tournament', ref: { type: 'tournament', id: tournamentId }, userId: user.id, shiftId, note: 'Возврат взноса за турнир' });
   await db.query('UPDATE tournament_teams SET fee_paid = 0 WHERE id = $1', [team.id]);
   return amount;
 }
@@ -336,7 +332,7 @@ export async function payPrize(id: number, d: z.infer<typeof prizeSchema>, user:
     assertCashier(user, 'Выдать приз');
     const team = await client.query<{ name: string }>('SELECT name FROM tournament_teams WHERE id = $1 AND tournament_id = $2', [d.teamId, id]);
     if (!team.rows[0]) throw new HttpError(404, 'Участник не найден');
-    const shiftId = d.method === 'cash' ? (await requireOpenShift(client)).id : ((await getOpenShift(client))?.id ?? null);
+    const shiftId = d.method === 'cash' ? (await requireOpenShift(client)).id : ((await getOpenShift(client, 'money'))?.id ?? null);
     const { rows } = await client.query<{ id: number }>(
       `INSERT INTO expenses (amount, category, payment_method, comment, shift_id, created_by, tournament_id, tournament_team_id)
        VALUES ($1, 'prize', $2, $3, $4, $5, $6, $7) RETURNING id`,

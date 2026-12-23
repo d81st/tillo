@@ -5,7 +5,7 @@ import { can } from '../../middleware/auth.js';
 import type { Db } from './db.js';
 import { customerRefSchema, resolveCustomer } from './customers.js';
 import { assertCanLend, resolveDueDate } from './credit.js';
-import { queueSettlementReceipt } from './fiscal.js';
+import { queueRefund, queueSettlementReceipt } from './fiscal.js';
 import { changed } from '../live/index.js';
 
 /**
@@ -34,7 +34,7 @@ export const settlementSchema = z.object({
 });
 type Settlement = z.infer<typeof settlementSchema>;
 
-export type MethodLabel = 'cash' | 'card' | 'online' | 'debt' | 'mixed' | 'membership';
+export type MethodLabel = 'cash' | 'card' | 'online' | 'debt' | 'mixed' | 'membership' | 'certificate';
 
 export interface SettleArgs {
   due: number;
@@ -153,4 +153,21 @@ export async function settle(db: Db, a: SettleArgs): Promise<SettleResult> {
   }
 
   return { label: methodLabel(parts, debtAmount), paid, debtAmount, debtId, customerId };
+}
+
+/**
+ * Отдать клиенту деньги из кассы: отрицательная оплата за то же дело и возвратный чек. Все возвраты услуг — только здесь:
+ * иначе один из них забудет чек или попадёт в чужую смену.
+ */
+export async function payBack(
+  db: Db,
+  a: { amount: number; method: 'cash' | 'card'; source: string; ref?: PaymentRef | null; saleId?: number | null; userId: number; shiftId: number | null; note: string; at?: Date },
+): Promise<void> {
+  if (a.amount <= 0) return;
+  await db.query(
+    `INSERT INTO payments (created_at, created_by, shift_id, method, amount, source, kind, ref_type, ref_id, sale_id, note)
+     VALUES ($1, $2, $3, $4, $5, $6, 'refund', $7, $8, $9, $10)`,
+    [a.at ?? new Date(), a.userId, a.shiftId, a.method, -a.amount, a.source, a.ref?.type ?? null, a.ref?.id ?? null, a.saleId ?? null, a.note],
+  );
+  await queueRefund(db, { ref: a.ref, saleId: a.saleId, amount: a.amount, method: a.method, userId: a.userId, title: a.note });
 }

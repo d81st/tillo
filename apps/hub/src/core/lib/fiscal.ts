@@ -123,6 +123,45 @@ export async function queueSaleRefund(
 }
 
 /**
+ * Деньги за услугу вернули (отмена сессии, абонемента, взноса, переплата): возвратный чек к тем, что были пробиты за неё.
+ * Больше пробитого не возвращаем. Чек ещё не ушёл и возвращают его целиком — просто не отправляем.
+ */
+export async function queueRefund(
+  db: Db,
+  a: { ref?: { type: string; id: number } | null; saleId?: number | null; amount: number; method: string; userId: number; title: string },
+): Promise<void> {
+  if (a.amount <= 0 || (!a.ref && !a.saleId)) return;
+  const { rows } = await db.query<{ id: number; status: string; provider: string; total: string; left_total: string; lines: FiscalLine[] }>(
+    `SELECT r.id, r.status, r.provider, r.total, r.lines,
+            r.total - COALESCE((SELECT SUM(x.total) FROM fiscal_receipts x WHERE x.refund_of = r.id AND x.status <> 'cancelled'), 0) AS left_total
+     FROM fiscal_receipts r
+     WHERE r.kind = 'sale' AND r.source <> 'debt' AND r.status <> 'cancelled'
+       AND ((r.ref_type = $1 AND r.ref_id = $2) OR r.sale_id = $3)
+     ORDER BY r.id DESC FOR UPDATE OF r`,
+    [a.ref?.type ?? null, a.ref?.id ?? null, a.saleId ?? null],
+  );
+  let left = a.amount;
+  for (const r of rows) {
+    const part = Math.min(left, num(r.left_total));
+    if (part <= 0) continue;
+    left -= part;
+    if (part === num(r.total) && (r.status === 'pending' || r.status === 'failed')) {
+      await db.query(`UPDATE fiscal_receipts SET status = 'cancelled', error = 'Деньги вернули до отправки чека' WHERE id = $1`, [r.id]);
+      continue;
+    }
+    const cash = a.method === 'cash' ? part : 0;
+    await db.query(
+      `INSERT INTO fiscal_receipts (kind, provider, source, title, ref_type, ref_id, sale_id, refund_of, total, cash, cashless, lines, created_by)
+       VALUES ('refund', $1, 'return', $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)`,
+      [r.provider, a.title.slice(0, 120), a.ref?.type ?? null, a.ref?.id ?? null, a.saleId ?? null, r.id, part, cash, part - cash,
+        JSON.stringify([{ name: a.title.slice(0, 120), ikpu: r.lines[0]?.ikpu ?? '', qty: 1, price: part, amount: part }]), a.userId],
+    );
+    notifyQueued();
+    if (left <= 0) break;
+  }
+}
+
+/**
  * Чек на погашение долга: одна строка услуги на принятую сумму. paymentIds — платежи этого погашения
  * (по одному на каждый закрытый долг): по ним отмена платежа находит чек.
  */

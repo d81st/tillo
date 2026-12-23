@@ -146,6 +146,7 @@ const METHOD_LABELS: Record<string, string> = {
   debt: 'В долг',
   mixed: 'Смешанная',
   membership: 'Абонемент',
+  certificate: 'Сертификат',
   balance: 'С баланса гостя',
 };
 

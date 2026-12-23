@@ -36,6 +36,7 @@ export function errorResponse(err: unknown, ctx: ErrorContext): { status: number
   if (err instanceof HttpError) return { status: err.status, body: { error: err.message, code: err.code, field: err.field } };
   const pgCode = (err as { code?: string }).code;
   if (pgCode === '23505') return { status: 409, body: { error: 'Запись уже существует или точка занята', code: 'CONFLICT' } };
+  if (pgCode === '40P01' || pgCode === '40001') return { status: 409, body: { error: 'Кто-то прямо сейчас меняет то же самое — нажмите ещё раз', code: 'BUSY' } };
   // Запрет из триггеров базы (журнал долгов, неудаляемые клиенты) — понятное сообщение пользователю
   if (pgCode === 'P0001') return { status: 400, body: { error: (err as Error).message, code: 'FORBIDDEN_CHANGE' } };
   // Неверная дата или число в параметрах запроса — ошибка запроса, а не сервера

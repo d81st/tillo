@@ -6,3 +6,5 @@ export type { ShopOrder } from './shop.types.js';
 export { notifyShopOrder } from './shop.telegram.js';
 /** Раздел бота «Заказ из каталога» (подключение — src/modules.ts) */
 export { shopBot } from './shop.telegram.js';
+/** Что делать, если чек этого дела удалили на кассе (подключение — src/modules.ts) */
+export { shopSaleOrigin } from './shop.origin.js';

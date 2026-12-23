@@ -11,10 +11,11 @@ export const DEBT_ROWS = `
 
 /** Активные долги клиента в порядке возраста (для погашения/списания по FIFO) */
 export async function lockActiveDebts(client: import('pg').PoolClient, customerId: number) {
+  // Сначала замок, потом счёт: иначе две кассы, приняв оплату одновременно, обе увидят прежний остаток
+  await client.query('SELECT id FROM debts WHERE customer_id = $1 AND voided_at IS NULL ORDER BY id FOR UPDATE', [customerId]);
   const { rows } = await client.query<{ id: number; remaining: string }>(
     `SELECT x.id, x.remaining FROM (${DEBT_ROWS}) x WHERE x.customer_id = $1 AND x.remaining > 0 ORDER BY x.created_at, x.id`,
     [customerId],
   );
-  if (rows.length) await client.query('SELECT id FROM debts WHERE id = ANY($1::int[]) FOR UPDATE', [rows.map((r) => r.id)]);
   return rows.map((r) => ({ id: r.id, remaining: num(r.remaining) }));
 }

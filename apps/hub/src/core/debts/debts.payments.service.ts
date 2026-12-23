@@ -2,7 +2,7 @@ import { z } from 'zod';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../lib/audit.js';
 import { num, setReason, withTx } from '../lib/db.js';
-import { requireOpenShift } from '../lib/shift.js';
+import { assertShiftNotClosed, requireOpenShift } from '../lib/shift.js';
 import { queueDebtPaymentReceipt, queueDebtPaymentVoid } from '../lib/fiscal.js';
 import { lockActiveDebts } from './debts.sql.js';
 import { payDebtSchema, writeOffDebtSchema } from './debts.payments.schema.js';
@@ -66,15 +66,12 @@ export async function writeOffDebt(customerId: number, b: z.infer<typeof writeOf
 export async function voidPayment(id: number, reason: string, userId: number) {
   await withTx(async (client) => {
     const cur = await client.query(
-      `SELECT p.amount, p.method, p.debt_id, sh.status AS shift_status FROM payments p
-       LEFT JOIN shifts sh ON sh.id = p.shift_id
-       WHERE p.id = $1 AND p.source = 'debt' AND p.voided_at IS NULL FOR UPDATE OF p`,
+      `SELECT amount, method, debt_id, shift_id FROM payments
+       WHERE id = $1 AND source = 'debt' AND voided_at IS NULL FOR UPDATE`,
       [id],
     );
     if (!cur.rows[0]) throw new HttpError(404, 'Платёж не найден');
-    if (cur.rows[0].shift_status && cur.rows[0].shift_status !== 'open') {
-      throw new HttpError(400, 'Платёж уже вошёл в сданную смену');
-    }
+    await assertShiftNotClosed(client, cur.rows[0].shift_id, 'Платёж уже вошёл в сданную смену');
     await setReason(client, reason ? `Оплата отменена: ${reason}` : 'Оплата отменена');
     await client.query('UPDATE payments SET voided_at = now() WHERE id = $1', [id]);
     await queueDebtPaymentVoid(client, { paymentId: id, amount: num(cur.rows[0].amount), method: cur.rows[0].method, userId });

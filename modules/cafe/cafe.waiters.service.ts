@@ -55,10 +55,9 @@ export async function payoutTips(userId: number, amount: number, actor: AuthUser
   await withTx(async (client) => {
     const shift = await requireOpenShift(client);
     if (!shift.id) throw new HttpError(409, 'Без смены касса не ведётся — выдайте чаевые и отметьте у себя', 'NO_SHIFT');
-    const u = await client.query<{ name: string }>(`SELECT COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE id = $1`, [userId]);
+    // Сколько должны — под замком официанта: две выдачи одновременно не превысят остаток
+    const u = await client.query<{ name: string }>(`SELECT COALESCE(NULLIF(full_name, ''), username) AS name FROM users WHERE id = $1 FOR UPDATE`, [userId]);
     if (!u.rows[0]) throw new HttpError(404, 'Сотрудник не найден');
-    // Сколько должны — под замком смены: две выдачи одновременно не превысят остаток
-    await client.query('SELECT id FROM shifts WHERE id = $1 FOR UPDATE', [shift.id]);
     const owed = await client.query<{ owed: string }>(
       `SELECT (SELECT COALESCE(SUM(p.amount), 0) FROM payments p JOIN sales s ON s.id = p.sale_id JOIN cafe_orders co ON co.id = s.order_id
                WHERE p.source = 'tip' AND p.voided_at IS NULL AND co.waiter_id = $1)

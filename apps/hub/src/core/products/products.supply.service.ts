@@ -23,7 +23,7 @@ export async function createReceipt(d: z.infer<typeof createReceiptSchema>, user
       (await client.query<{ id: number }>('SELECT id FROM products WHERE id = ANY($1::int[]) AND by_weight', [d.items.map((i) => i.productId)])).rows.map((r) => r.id),
     );
     const total = d.items.reduce((s, i) => s + lineAmount(i.unitCost, i.qty, weighted.has(i.productId)), 0);
-    const shift = await getOpenShift(client);
+    const shift = await getOpenShift(client, 'money');
     // Поставщик: из справочника или по названию
     let supplier: { id: number; name: string } | null = null;
     if (d.supplierId) {

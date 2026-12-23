@@ -9,16 +9,16 @@ import { registerFileOwner } from './core/files/index.js';
 import { registerNumberSeries } from './core/numbering/index.js';
 import { registerDocumentKind } from './core/documents/index.js';
 import { registerBotSection, registerTelegramTick } from './core/telegram/index.js';
-import { registerSaleHolder, registerSaleKeeper } from './core/sales/index.js';
+import { registerSaleHolder, registerSaleKeeper, registerSaleOrigin } from './core/sales/index.js';
 import { longSessionTick, sessionSaleHolder, sessionsReport, sessionsTrust } from '@modules/club/sessions/index.js';
 import { bookingsReport, bookingsTrust } from '@modules/club/bookings/index.js';
 import { membershipsReport, membershipsTrust } from '@modules/club/memberships/index.js';
 import { tournamentsReport, tournamentsTrust } from '@modules/club/tournaments/index.js';
 import { salonBot, salonRemind, salonReport, visitSaleHolder } from '@modules/salon/index.js';
-import { hotelArrival, hotelBot, hotelReport } from '@modules/hotel/index.js';
+import { hotelArrival, hotelBot, hotelReport, hotelSaleOrigin } from '@modules/hotel/index.js';
 import { schoolBot, schoolRemindTick, schoolReport } from '@modules/school/index.js';
-import { shopBot } from '@modules/shop/index.js';
-import { cafeReport } from '@modules/cafe/index.js';
+import { shopBot, shopSaleOrigin } from '@modules/shop/index.js';
+import { cafeReport, cafeSaleOrigin } from '@modules/cafe/index.js';
 import { pchallBillingUnit, pchallDemo, pchallReport, pchallSaleKeeper, pchallTrust } from '@modules/pchall/index.js';
 import { registerBillingUnit } from './core/billing/billing.units.js';
 import { conclusionKind, expertiseFiles, expertiseNumbers, expertiseReport } from '@modules/expertise/index.js';
@@ -47,6 +47,8 @@ export function registerModules() {
   registerSaleHolder(sessionSaleHolder);
   registerSaleHolder(visitSaleHolder);
   registerSaleKeeper(pchallSaleKeeper);
+  // Чеки, которые пробило дело отрасли: удалили чек — дело узнает (или не даст удалить)
+  for (const o of [shopSaleOrigin, cafeSaleOrigin, hotelSaleOrigin]) registerSaleOrigin(o);
   // Подписка по модулям: за что платят сверх цены модуля (ПК-зал — за компьютеры)
   registerBillingUnit(pchallBillingUnit);
   // Telegram-бот: разделы клиента (порядок — порядок кнопок в меню) и рассылки раз в 5 минут

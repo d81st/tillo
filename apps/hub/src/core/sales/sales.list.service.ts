@@ -9,7 +9,8 @@ import { can } from '../../middleware/auth.js';
 import { withTx, num, setReason } from '../lib/db.js';
 import { restoreSaleStock } from '../products/index.js';
 import { audit } from '../lib/audit.js';
-import { saleHolder, saleLabelSql } from './sales.holders.js';
+import { assertShiftNotClosed } from '../lib/shift.js';
+import { saleHolder, saleLabelSql, saleOrigins } from './sales.holders.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { saleKeeper } from './sales.holders.js';
 
@@ -18,12 +19,9 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
   await withTx(async (client) => {
     const cur = await client.query<{
       created_at: Date; created_by: number; shift_id: number | null; deleted_at: Date | null;
-      ref_type: string | null; payment_method: string | null; total: string; shift_status: string | null; kept_by: string | null;
+      ref_type: string | null; payment_method: string | null; total: string; kept_by: string | null;
     }>(
-      `SELECT s.created_at, s.created_by, s.shift_id, s.deleted_at, s.ref_type, s.payment_method, s.total, s.kept_by,
-              sh.status AS shift_status
-       FROM sales s LEFT JOIN shifts sh ON sh.id = s.shift_id
-       WHERE s.id = $1 FOR UPDATE OF s`,
+      'SELECT created_at, created_by, shift_id, deleted_at, ref_type, payment_method, total, kept_by FROM sales WHERE id = $1 FOR UPDATE',
       [id],
     );
     const s = cur.rows[0];
@@ -39,9 +37,7 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
         throw new HttpError(403, 'Удалить продажу старше 5 минут может только администратор');
       }
     }
-    if (s.shift_id !== null && s.shift_status !== 'open') {
-      throw new HttpError(400, 'Продажа уже вошла в сданную смену');
-    }
+    await assertShiftNotClosed(client, s.shift_id, 'Продажа уже вошла в сданную смену');
     // Товар в чеке отрасли (стол, визит), уже оплаченном вместе с ним
     const holder = saleHolder(s.ref_type);
     if (holder && s.payment_method !== null) {
@@ -50,6 +46,20 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     // По чеку уже был возврат — деньги и товар ушли отдельной операцией, удалить чек целиком нельзя
     const ret = await client.query('SELECT 1 FROM sale_returns WHERE sale_id = $1 LIMIT 1', [id]);
     if (ret.rowCount) throw new HttpError(400, 'По чеку уже оформлен возврат — удалить его нельзя', 'HAS_RETURNS');
+    for (const o of saleOrigins()) {
+      const why = await o.blocker?.(client, id);
+      if (why) throw new HttpError(400, why, 'KEPT_SALE');
+    }
+    // Долг по чеку клиент уже вернул — эти деньги с чеком не исчезнут. (Онлайн-оплата удалённого чека видна в «Настройках»: «верните деньги гостю»)
+    const back = await client.query<{ repaid: string }>(
+      `SELECT COALESCE(SUM(p.amount), 0) AS repaid FROM payments p JOIN debts d ON d.id = p.debt_id
+       WHERE d.sale_id = $1 AND d.voided_at IS NULL AND p.voided_at IS NULL`,
+      [id],
+    );
+    const repaid = num(back.rows[0].repaid);
+    if (repaid > 0) {
+      throw new HttpError(400, `По этому чеку клиент уже вернул ${repaid.toLocaleString('ru-RU')} сум долга. Сначала отмените эту оплату в «Должниках» или оформите возврат товара`, 'DEBT_PAID');
+    }
 
     await client.query('UPDATE sales SET deleted_at = now(), deleted_by = $1 WHERE id = $2', [user.id, id]);
     // Возврат на склад (товары и продукты техкарт), аннулирование оплаты и долга этой продажи
@@ -57,6 +67,7 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
     await setReason(client, `Чек #${id} удалён${reason ? `: ${reason}` : ''}`);
     await client.query('UPDATE payments SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
     await client.query('UPDATE debts SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
+    for (const o of saleOrigins()) await o.deleted?.(client, id, reason);
     // Баллы по чеку: списанные — клиенту обратно, начисленные — снимаются
     await reverseSaleLoyalty(client, id, user.id);
     // Чек не ушёл в кассу — не отправляем; ушёл — пробиваем отмену

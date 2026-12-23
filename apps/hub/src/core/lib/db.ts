@@ -3,8 +3,26 @@ import { pool } from '../../db/pool.js';
 
 export type Db = pg.Pool | pg.PoolClient;
 
-/** Выполнить функцию в транзакции */
+/** Две операции ждали друг друга (два кассира с одним клиентом) — база отменила одну из них целиком. Её можно просто повторить */
+const COLLISION = new Set(['40P01', '40001']);
+const ATTEMPTS = 4;
+
+/**
+ * Выполнить функцию в транзакции. При взаимной блокировке — ещё раз с начала: от первой попытки в базе ничего не осталось,
+ * поэтому внутри fn — только работа с базой, а то, что видно снаружи (письмо, Telegram), — после withTx.
+ */
 export async function withTx<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
+  for (let n = 1; ; n++) {
+    try {
+      return await once(fn);
+    } catch (err) {
+      if (n >= ATTEMPTS || !COLLISION.has((err as { code?: string }).code ?? '')) throw err;
+      await new Promise((r) => setTimeout(r, 10 * n + Math.random() * 30));
+    }
+  }
+}
+
+async function once<T>(fn: (client: pg.PoolClient) => Promise<T>): Promise<T> {
   const client = await pool.connect();
   try {
     await client.query('BEGIN');

@@ -35,6 +35,12 @@ async function returnBlocker(db: { query: typeof query }, s: { deleted_at: Date 
 
 const RETURN_DAYS = 30;
 
+/** Сколько по чеку списано долга: этих денег клиент не платил, и отдавать их нечем */
+async function writtenOff(db: { query: typeof query }, saleId: number): Promise<number> {
+  const { rows } = await db.query<{ n: string }>('SELECT COALESCE(SUM(written_off), 0) AS n FROM debts WHERE sale_id = $1 AND voided_at IS NULL', [saleId]);
+  return num(rows[0].n);
+}
+
 export async function returnableSales(q: string) {
   const params: unknown[] = [RETURN_DAYS, saleHolders().map((h) => h.type)];
   let cond = '';
@@ -89,12 +95,15 @@ export async function returnInfo(id: number) {
      FROM sale_returns r LEFT JOIN users u ON u.id = r.created_by WHERE r.sale_id = $1 ORDER BY r.id`,
     [id],
   );
+  const back = items.rows.reduce((sum, r) => sum + num(r.amount) - num(r.refunded), 0);
   const old = Date.now() - new Date(s.created_at).getTime() > RETURN_DAYS * 86400_000;
   return ({
     id: s.id,
     createdAt: s.created_at,
     total: num(s.total),
     paymentMethod: s.payment_method,
+    /** Больше этого деньгами не вернуть: по чеку в долг, который списали, клиент заплатил не всё */
+    refundable: Math.max(0, back - (await writtenOff(pool, id))),
     blocker: old ? `Чеку больше ${RETURN_DAYS} дней` : await returnBlocker(pool, s),
     items: items.rows.map((r) => ({
       id: r.id,
@@ -144,19 +153,22 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
         const w = it.qty_unit === 1000;
         throw new HttpError(400, `«${it.product_name}»: вернуть можно не больше ${qtyText(left, w)}${w ? '' : ' шт'}`, 'VALIDATION', 'items');
       }
-      // Последние единицы позиции — ровно остаток суммы, чтобы копейки не терялись при частичных возвратах
-      const amount = i.qty === left ? num(it.amount) - num(it.refunded) : Math.round((num(it.amount) * i.qty) / it.qty);
+      // Считаем нарастающим итогом: частичные возвраты в сумме дают ровно цену позиции, как бы её ни делили
+      const amount = Math.round((num(it.amount) * (it.returned_qty + i.qty)) / it.qty) - num(it.refunded);
       total += amount;
       if (i.restock) cost += Math.round((it.unit_cost * i.qty) / it.qty_unit);
       lines.push({ it, qty: i.qty, amount, restock: i.restock });
     }
 
-    const pay = total > 0
+    // Товар возвращают на полную стоимость, а деньгами — только то, что клиент за чек отдал
+    const kept = rows.rows.reduce((sum, r) => sum + num(r.amount) - num(r.refunded), 0) - (await writtenOff(client, id));
+    const money = Math.max(0, Math.min(total, kept));
+    const pay = money > 0
       ? (
           await client.query<{ id: number }>(
             `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, sale_id, note)
              VALUES ($1, $2, $3, $4, 'sale', 'refund', $5, $6) RETURNING id`,
-            [user.id, shift.id, b.method, -total, id, `Возврат по чеку #${id}: ${b.reason}`],
+            [user.id, shift.id, b.method, -money, id, `Возврат по чеку #${id}: ${b.reason}`],
           )
         ).rows[0].id
       : null;
@@ -170,13 +182,13 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
     const saleNet = rows.rows.reduce((sum, x) => sum + num(x.amount), 0);
     if (saleNet > 0 && total > 0) await reverseSaleLoyalty(client, id, user.id, total / saleNet);
     // Чек возврата в налоговую — по возвращённым позициям (если продажа уже пробита)
-    if (total > 0) {
+    if (money > 0) {
       await queueSaleRefund(client, {
         saleId: id,
         returnId,
         method: b.method,
         userId: user.id,
-        lines: lines.map((l) => {
+        lines: money < total ? [{ name: `Возврат по чеку #${id}`, ikpu: '', qty: 1, price: money, amount: money }] : lines.map((l) => {
           const qty = l.qty / (l.it.qty_unit || 1);
           return { name: l.it.product_name, ikpu: '', qty, price: qty > 0 ? Math.round(l.amount / qty) : l.amount, amount: l.amount };
         }),
@@ -203,10 +215,11 @@ export async function createReturn(id: number, b: z.infer<typeof createReturnSch
     await audit(client, user.id, 'sale.return', 'sale', id, null, {
       returnId,
       total,
+      money,
       method: b.method,
       items: lines.map((l) => ({ name: l.it.product_name, qty: l.qty, qtyUnit: l.it.qty_unit, amount: l.amount, restock: l.restock })),
     }, b.reason);
-    return { id: returnId, total, method: b.method };
+    return { id: returnId, total, money, method: b.method };
   });
   return (out);
 }

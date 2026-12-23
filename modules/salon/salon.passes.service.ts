@@ -1,5 +1,5 @@
 import type { z } from 'zod';
-import { audit, type AuthUser, type Db, HttpError, num, pool, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import { audit, type AuthUser, type Db, HttpError, num, payBack, pool, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import type { cancelPassSchema, passPlanSchema, sellPassSchema } from './salon.passes.schema.js';
 import type { SalonPass, SalonPassPlan } from './salon.types.js';
 
@@ -136,11 +136,7 @@ export async function cancelPass(id: number, d: z.infer<typeof cancelPassSchema>
     if (refund > num(p.price)) throw new HttpError(400, 'Вернуть больше, чем заплатили, нельзя', 'VALIDATION', 'refund');
     if (refund > 0) {
       const shift = await requireOpenShift(client);
-      await client.query(
-        `INSERT INTO payments (created_by, shift_id, method, amount, source, kind, ref_type, ref_id, note)
-         VALUES ($1, $2, $3, $4, 'membership', 'refund', 'salon_pass', $5, 'Возврат за абонемент салона')`,
-        [user.id, shift.id, d.refundMethod, -refund, id],
-      );
+      await payBack(client, { amount: refund, method: d.refundMethod, source: 'membership', ref: { type: 'salon_pass', id }, userId: user.id, shiftId: shift.id, note: 'Возврат за абонемент салона' });
     }
     await client.query(
       `UPDATE customer_salon_passes SET status = 'cancelled', cancelled_by = $1, cancelled_at = now(), cancel_reason = $2, refund_amount = $3 WHERE id = $4`,

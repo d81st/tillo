@@ -9,7 +9,7 @@ import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempoten
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
-import { collectChanges, publishChanges } from '../core/live/index.js';
+import { collectChanges, countWrite, publishChanges } from '../core/live/index.js';
 import type { AnyRouter } from '@tillo/rpc/server';
 import { mountServerFns } from './rpc.js';
 
@@ -275,6 +275,7 @@ async function respond(request: FastifyRequest, reply: FastifyReply, handler: Ha
   }
   // Обработчик ответил сам (файл) — повтором такой ответ не отдать
   const own = result === reply || reply.sent;
+  if (!READ.has(request.method)) countWrite(request.user?.businessId);
   if (!own) sendJson(reply, result);
   if (claim) await finishClaim(claim, reply.statusCode, !own && (result !== undefined || reply.statusCode === 204), result);
   if (reply.statusCode < 400) {

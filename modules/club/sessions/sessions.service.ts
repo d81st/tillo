@@ -3,13 +3,18 @@ import type { ActiveSession } from '../stations/stations.types.js';
 import type { BarSale, BarSaleItem, SessionPayMethod, SessionRow } from './sessions.types.js';
 import { billableSeconds, calcEarlyCharge, calcMinutes, calcTimeCharge, type SessionMode } from './sessions.billing.js';
 
+/** Долг идущей сессии — по самим долгам: пока играют, его могли исправить или вернуть. У закрытой — каким был при закрытии */
+const LIVE_DEBT = `(CASE WHEN se.status = 'active'
+    THEN (SELECT COALESCE(SUM(d.amount), 0) FROM debts d WHERE d.ref_type = 'session' AND d.ref_id = se.id AND d.voided_at IS NULL)
+    ELSE se.debt_amount END)`;
+
 /** Колонки активной/закрытой сессии для построения ответа */
 export const SESSION_COLS = `
   se.id, se.station_id, se.status, se.started_at, se.ended_at, se.hourly_rate, se.minutes,
   se.amount, se.amount_final, se.payment_method, se.note, se.players_count, se.rate_kind,
   se.opened_by, se.closed_by, se.shift_id, se.mode, se.planned_minutes, se.fixed_amount,
   se.package_id, se.paused_at, se.paused_seconds, se.customer_id, se.customer_name,
-  se.discount_amount, se.discount_reason, se.bar_amount, se.total_due, se.debt_amount,
+  se.discount_amount, se.discount_reason, se.bar_amount, se.total_due, ${LIVE_DEBT} AS debt_amount,
   se.late_minutes, se.late_reason, se.extended_minutes, se.extended_amount`;
 
 export interface SessionRowDb {
@@ -223,4 +228,16 @@ export function sessionHistoryView(r: Record<string, unknown>): SessionRow {
     closedBy: (r.closed_by_name as string | null) ?? null,
     shiftId: r.shift_id as number | null,
   };
+}
+
+/** Долги сессии под замком и сколько по каждому клиент уже вернул */
+export async function lockSessionDebts(db: Db, sessionId: number): Promise<Array<{ id: number; amount: number; writtenOff: number; paid: number }>> {
+  await db.query(`SELECT id FROM debts WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL ORDER BY id FOR UPDATE`, [sessionId]);
+  const { rows } = await db.query<{ id: number; amount: string; written_off: string; paid: string }>(
+    `SELECT d.id, d.amount, d.written_off,
+            COALESCE((SELECT SUM(p.amount) FROM payments p WHERE p.debt_id = d.id AND p.voided_at IS NULL), 0) AS paid
+     FROM debts d WHERE d.ref_type = 'session' AND d.ref_id = $1 AND d.voided_at IS NULL ORDER BY d.id DESC`,
+    [sessionId],
+  );
+  return rows.map((r) => ({ id: r.id, amount: num(r.amount), writtenOff: num(r.written_off), paid: num(r.paid) }));
 }

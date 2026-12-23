@@ -4,7 +4,7 @@
  */
 
 /** Как оплачен визит: один способ, смешанно, в долг, абонементом; transfer — в старых записях */
-export type SalonPayMethod = 'cash' | 'card' | 'online' | 'transfer' | 'debt' | 'mixed' | 'membership';
+export type SalonPayMethod = 'cash' | 'card' | 'online' | 'transfer' | 'debt' | 'mixed' | 'membership' | 'certificate';
 
 export interface SalonService {
   id: number;

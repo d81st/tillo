@@ -8,7 +8,7 @@ import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempoten
 import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
 import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
-import { collectChanges, publishChanges } from '../core/live/index.js';
+import { collectChanges, countWrite, publishChanges } from '../core/live/index.js';
 
 /**
  * Серверные функции Tillo (учебник, глава 6; docs/FULLSTACK_PLAN.md, раздел 5): oRPC (пакет @tillo/rpc) и прослойка,
@@ -139,6 +139,7 @@ async function run<R extends { output: unknown }>(
     if (claim) await releaseClaim(claim);
     throw err;
   }
+  if (!read) countWrite(user?.businessId);
   if (claim) await finishClaim(claim, 200, true, result.output);
   if (!read && meta.live?.length) {
     const mine = work.changes.get(null) ?? new Set<string>();
