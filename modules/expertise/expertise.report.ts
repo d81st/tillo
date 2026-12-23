@@ -8,6 +8,7 @@ export const expertiseReport: ReportPart = {
     const revenue = paid('expertise');
     return { fields: { expertiseRevenue: revenue }, revenue, discounts: 0, cogs: 0, checks: 0 };
   },
+  earned: { source: 'expertise' },
   paymentRows: {
     joins: `LEFT JOIN expertise_cases pexc ON p.ref_type = 'expertise_case' AND pexc.id = p.ref_id`,
     select: `pexc.car_model AS expertise_car, pexc.plate AS expertise_plate`,

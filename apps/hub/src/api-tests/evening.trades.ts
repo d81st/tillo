@@ -344,6 +344,12 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
     same('выручка', s.revenue, revenue);
     same('шапка: наличные', head.shift.expectedCash, cash);
     same('шапка: выручка', head.shift.revenue, revenue);
+    if (n % 5 === 4 || n === steps - 1) {
+      const rep = (await t.owner.reports.full({})) as unknown as { kpi: { revenue: number }; byHour: Array<{ revenue: number }>; days: Array<{ totalRevenue: number }> };
+      same('отчёт', rep.kpi.revenue, revenue);
+      same('по часам вместе', rep.byHour.reduce((x, h) => x + h.revenue, 0), revenue);
+      same('по дням вместе', rep.days.reduce((x, d) => x + d.totalRevenue, 0), revenue);
+    }
     same('шапка: долги', head.debts.total, [...debt.values()].reduce((a, b) => a + b, 0));
     for (const p of people) {
       same(`долг клиента ${p}`, (await t.owner.debts.ledger({ id: p })).remaining, debt.get(p)!);

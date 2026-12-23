@@ -282,6 +282,8 @@ interface ShiftScreen {
   closeBlock?(s: Data): { text: string; to: string; button: string } | null;
   /** Подсказка у закрытой смены для того, кто может её открыть (модуль включён) */
   openHint?: string;
+  /** Окно открытия смены — оболочка показывает его поверх любого экрана («Смена не открыта» посреди оплаты) */
+  open?: SolidPartLoader<{ onClose: () => void }>;
   /** Свой отчёт смены (по точкам, кто открывал время) — в открытой смене и в окне прошлой */
   report?: { when(s: Data, on: boolean): boolean; load: SolidPartLoader<{ s: Data }> };
 }

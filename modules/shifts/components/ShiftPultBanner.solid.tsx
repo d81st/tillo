@@ -20,7 +20,7 @@ export default function ShiftPultBanner() {
         <div class="flex min-h-[var(--tap)] w-full items-center gap-3 rounded-lg border border-[color-mix(in_srgb,var(--accent)_35%,transparent)] bg-[var(--accent-soft)] px-3.5 py-3 text-left text-primary">
           <Icon name="shift" size={24} />
           <span class="min-w-0 flex-1 text-foreground">
-            <b>Смена не открыта.</b> Старт сессий и продажи недоступны.
+            <b>Смена не открыта.</b> Пока она закрыта, деньги принять нельзя.
           </span>
           <Button tone="primary" size="sm" onClick={() => setOpen(true)}>
             Открыть смену

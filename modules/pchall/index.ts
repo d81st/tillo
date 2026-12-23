@@ -12,3 +12,5 @@ export { pchallTrust } from './pchall.trust.js';
 export { pchallBillingUnit } from './pchall.billing.js';
 // Демо ПК-клуба для переговоров (глава 34)
 export { pchallDemo } from './pchall.demo.js';
+/** Первые шаги нового бизнеса (подключение — src/modules.ts) */
+export { pchallStart } from './pchall.start.js';

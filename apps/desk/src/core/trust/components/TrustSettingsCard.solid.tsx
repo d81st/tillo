@@ -221,7 +221,7 @@ export default function TrustSettingsCard() {
             </div>
           </details>
           <div class="text-[13px] text-muted-foreground">
-            Баллы считаются по истории клиента, поэтому у тех, кто уже ходит в клуб и брал долги, они есть сразу ({formatNumber(d().rules.length)} условий).
+            Баллы считаются по истории клиента, поэтому у тех, кто уже приходил и брал долги, они есть сразу ({formatNumber(d().rules.length)} условий).
           </div>
         </Show>
         <Show when={a.status() === 'saving'}>

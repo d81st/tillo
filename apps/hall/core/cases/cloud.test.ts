@@ -140,6 +140,7 @@ test('случайные дни: беды сайта, деньги, гости �
   });
   each((s) => {
     s.license = license({ at: clock.t + 1000 });
+    s.brand = null;
     s.prices = { version: 1000, tariffs: [{ zone: '', hourlyRate: 12_000, bands: [] }], packages: [] };
   });
   await pair();

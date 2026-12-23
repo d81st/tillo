@@ -140,7 +140,7 @@ export default function GlobalSearch(props: { pages: Array<{ to: string; label: 
             class="flex max-h-[min(70vh,640px)] w-[min(620px,100%)] animate-search-in flex-col overflow-hidden rounded-[18px] border border-border-strong bg-card shadow-[var(--shadow)] focus:outline-none [&_kbd]:rounded-[6px] [&_kbd]:border [&_kbd]:border-border-strong [&_kbd]:bg-surface-2 [&_kbd]:px-1.5 [&_kbd]:py-px [&_kbd]:font-mono [&_kbd]:text-[11px] [&_kbd]:text-muted-foreground [&_[cmdk-group-heading]]:px-2.5 [&_[cmdk-group-heading]]:pt-2.5 [&_[cmdk-group-heading]]:pb-1 [&_[cmdk-group-heading]]:text-[11px] [&_[cmdk-group-heading]]:font-extrabold [&_[cmdk-group-heading]]:tracking-[0.06em] [&_[cmdk-group-heading]]:text-faint [&_[cmdk-group-heading]]:uppercase"
           >
             <K.Title class="sr-only">Поиск</K.Title>
-            <div class="flex min-h-0 flex-1 flex-col" aria-label="Поиск по клубу">
+            <div class="flex min-h-0 flex-1 flex-col" aria-label="Поиск по бизнесу">
               <div class="flex items-center gap-2.5 border-b border-border px-3.5 text-muted-foreground">
                 <Icon name="search" size={20} />
                 <input

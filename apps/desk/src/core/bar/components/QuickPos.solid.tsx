@@ -2,6 +2,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { formatUZS } from '../../../shared/format';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
+import { useTerms } from '../../../solid/shared/industry';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { Link } from '../../../solid/shared/Link.solid';
 import { useSummaryRefresh } from '../../../solid/shared/summary';
@@ -18,6 +19,7 @@ import { rpc } from '@/shared/rpc';
  */
 export default function QuickPos(props: { onSold?: () => void }) {
   const { can } = useAuth();
+  const terms = useTerms();
   const refreshSummary = useSummaryRefresh();
   const top = createLiveQuery({ fetch: () => rpc.products.top({}), topics: ['products', 'sales'], pollMs: 60000 });
   const cart = createBarCart();
@@ -31,7 +33,7 @@ export default function QuickPos(props: { onSold?: () => void }) {
         <Icon name="cup" size={20} /> Быстрая продажа
         <span class="flex-1" />
         <Link class={sectionLink} to="/bar">
-          Весь бар <Icon name="arrowRight" size={16} />
+          {terms().bar} <Icon name="arrowRight" size={16} />
         </Link>
       </div>
       <Show when={top.data() || !top.loading()} fallback={<Skeleton lines={2} />}>
@@ -41,11 +43,11 @@ export default function QuickPos(props: { onSold?: () => void }) {
             <EmptyState
               icon="box"
               title="Товаров пока нет"
-              text="Добавьте товары в разделе «Бар» — здесь появятся самые продаваемые."
+              text={can('bar.manage') ? `Добавьте товары в разделе «${terms().bar}» — здесь появятся самые продаваемые.` : 'Их добавляет администратор или владелец — здесь появятся самые продаваемые.'}
               action={
                 can('bar.manage') ? (
                   <Link data-slot="button" class={buttonVariants({ variant: 'primary' })} to="/bar">
-                    Перейти в Бар
+                    Открыть «{terms().bar}»
                   </Link>
                 ) : undefined
               }

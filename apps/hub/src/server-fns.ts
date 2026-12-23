@@ -21,6 +21,7 @@ import { usersFns } from './core/users/index.js';
 import { groupsFns } from './core/groups/index.js';
 import { loyaltyFns } from './core/loyalty/index.js';
 import { numberingFns } from './core/numbering/index.js';
+import { startFns } from './core/start/index.js';
 import { paymentsFns } from './core/payments/index.js';
 import { productsFns } from './core/products/index.js';
 import { reportsFns } from './core/reports/index.js';
@@ -71,6 +72,7 @@ export const SERVER_FNS = {
   sales: salesFns,
   search: searchFns,
   settings: settingsFns,
+  start: startFns,
   suppliers: suppliersFns,
   telegram: telegramFns,
   trust: trustFns,

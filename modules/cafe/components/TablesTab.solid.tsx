@@ -1,4 +1,5 @@
 import { createEffect, createSignal, For, on, Show } from 'solid-js';
+import { plural } from '@/shared/format';
 import { intRange, required } from '@/shared/validate';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
@@ -122,7 +123,7 @@ export default function TablesTab() {
                     <div class={itemTitle}>{t.name}</div>
                     <div class={itemSub}>
                       {t.zone ? `${t.zone} · ` : ''}
-                      {t.seats} мест
+                      {t.seats} {plural(t.seats, 'место', 'места', 'мест')}
                     </div>
                   </div>
                   <div class={itemSide}>

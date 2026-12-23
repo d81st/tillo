@@ -158,7 +158,7 @@ export default function CustomerEditSheet(props: { customer: Customer | null; on
           <div class={fieldMsg}>{form.of('isActive')}</div>
         </Show>
       </MoreFields>
-      <Switch checked={consent()} onChange={setConsent} label="Согласие на хранение данных" description={`Клиент согласен, что клуб хранит его имя, телефон и историю ${withDebts() ? 'долгов' : 'визитов'}`} />
+      <Switch checked={consent()} onChange={setConsent} label="Согласие на хранение данных" description={`Клиент согласен, что вы храните его имя, телефон и историю ${withDebts() ? 'долгов' : 'визитов'}`} />
     </Sheet>
   );
 }

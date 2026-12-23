@@ -12,28 +12,32 @@ import IndustryPicker from '../../solid/shared/IndustryPicker.solid';
 import ModulesPicker from '../settings/components/ModulesPicker.solid';
 import { rpc } from '@/shared/rpc';
 
-/** Первый вход владельца нового клуба: название и модули. Потом всё меняется в настройках */
+/** Первый вход владельца нового бизнеса: название, отрасль и модули. Потом всё меняется в настройках */
 export default function OnboardingPage() {
   const { user, reloadUser, logout, switchBusiness } = useAuth();
   const me = user();
   // Новый бизнес добавлен из другого: можно вернуться туда, не настраивая этот
   const others = () => (user()?.businesses ?? []).filter((b) => b.businessId !== user()?.businessId && !b.blocked);
-  const startIndustry: Industry = me?.industry ?? 'game_club';
+  // Отрасль ещё никто не выбирал — не выбираем за человека: иначе, пролистав, салон стал бы игровым клубом
+  const startIndustry: Industry | null = me?.industry && me.industry !== 'game_club' ? me.industry : null;
   const [step, setStep] = createSignal<1 | 2>(1);
   const [name, setName] = createSignal(me?.businessName ?? '');
   // Долги — основа продукта: в новом клубе включены сразу, владелец может выключить
-  const [industry, setIndustry] = createSignal<Industry>(startIndustry);
-  const [modules, setModules] = createSignal<ModuleKey[]>([...INDUSTRIES.find((i) => i.value === startIndustry)!.modules, 'debts']);
+  const [industry, setIndustry] = createSignal<Industry | null>(startIndustry);
+  const [modules, setModules] = createSignal<ModuleKey[]>([...(INDUSTRIES.find((i) => i.value === startIndustry)?.modules ?? []), 'debts']);
   const [error, setError] = createSignal('');
   const [busy, setBusy] = createSignal(false);
-  const form = useFormError(() => [['name', required(name(), 'Укажите название клуба')]]);
+  const form = useFormError(() => [
+    ['name', required(name(), 'Укажите название')],
+    ['industry', !industry() && 'Выберите, чем вы занимаетесь, — от этого зависят разделы программы'],
+  ]);
 
   async function finish() {
     if (busy()) return;
     setError('');
     setBusy(true);
     try {
-      await rpc.settings.onboarding({ name: name().trim(), modules: modules(), industry: industry() });
+      await rpc.settings.onboarding({ name: name().trim(), modules: modules(), industry: industry()! });
       await reloadUser();
     } catch (err) {
       setError(errorMessage(err));
@@ -66,7 +70,7 @@ export default function OnboardingPage() {
           fallback={
             <>
               <div class="text-muted-foreground">Выберите, чем будете пользоваться. Включить или выключить модуль можно в любой момент в Настройки → Модули — данные не пропадут.</div>
-              <ModulesPicker value={modules()} onChange={setModules} industry={industry()} showBusinessesLink={false} />
+              <ModulesPicker value={modules()} onChange={setModules} industry={industry()!} showBusinessesLink={false} />
               <Show when={error()}>
                 <div class={fieldMsg}>{error()}</div>
               </Show>
@@ -82,9 +86,9 @@ export default function OnboardingPage() {
           <Field label="Название *" hint="Видно в шапке, на чеках и в напоминаниях о долге" error={form.of('name')}>
             <Input type="text" value={name()} maxLength={60} ref={(el) => queueMicrotask(() => el.focus())} onInput={(e) => setName(e.currentTarget.value)} />
           </Field>
-          <Field label="Чем вы занимаетесь">
+          <Field label="Чем вы занимаетесь *" error={form.of('industry')}>
             <IndustryPicker
-              value={industry()}
+              value={industry() ?? ''}
               onChange={(ind) => {
                 setIndustry(ind);
                 // Отрасль сразу предлагает нужные модули; на шаге 2 их можно поправить

@@ -4,6 +4,7 @@ import { cn } from '@/lib/utils';
 import { categoryLabel, formatDateTime, formatQty, formatUZS, kgText, parseKg, UNIT_LABELS } from '../../../shared/format';
 import { intRange, money, required } from '../../../shared/validate';
 import type { Product } from '../../catalog/catalog.types';
+import { useTerms } from '../../../solid/shared/industry';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
 import { Button, Field, FormStep, MoneyInput, MoreFields, NumberStepper, Segmented, Sheet, SheetActions, Switch, formRow, lineLabel, lineRow, lineStack, lineValue, useAction, useFormError } from '../../../solid/shared/ui';
@@ -59,6 +60,7 @@ export function ProductSheet(props: {
   const { run, pending } = useAction();
   const product = untrack(() => props.product);
   const products = () => props.products ?? [];
+  const terms = useTerms()();
   const [f, setF] = createStore<Form>(
     product
       ? {
@@ -77,10 +79,12 @@ export function ProductSheet(props: {
           isActive: product.isActive,
           forSale: product.forSale !== false,
         }
-      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: true, barcode: untrack(() => props.initialBarcode ?? ''), ikpu: '', isPinned: false, isActive: true, byWeight: false, forSale: true },
+      : { name: '', category: '', price: null, costPrice: null, stockQty: '', unit: 'pcs', lowStockThreshold: '3', trackStock: !terms.toOrder, barcode: untrack(() => props.initialBarcode ?? ''), ikpu: '', isPinned: false, isActive: true, byWeight: false, forSale: true },
   );
   const initialLines: RecipeLine[] = (product?.recipe?.items ?? []).map((i) => ({ ingredientId: i.ingredientId, qty: String(i.qty) }));
   const [lines, setLines] = createSignal<RecipeLine[]>(initialLines);
+  // Где не готовят (магазин, салон), техкарты только мешают: видны, если уже заведены
+  const cooks = terms.cooks || initialLines.length > 0 || product?.forSale === false;
   // Техкарта — у блюда на порцию: у сырья и товара на вес её нет
   const recipeAllowed = () => f.forSale && !f.byWeight;
   const hasRecipe = () => recipeAllowed() && lines().length > 0;
@@ -160,12 +164,14 @@ export function ProductSheet(props: {
             label="Продаётся на вес"
             description="Цена за килограмм, на кассе вводят вес. Фрукты, мясо, сыр, конфеты"
           />
-          <Switch
-            checked={!f.forSale}
-            onChange={(raw) => set({ forSale: !raw, trackStock: raw ? true : f.trackStock })}
-            label="Сырьё для техкарт"
-            description="Рис, мясо, мука: принимают и списывают на складе, продают только в блюдах"
-          />
+          <Show when={cooks}>
+            <Switch
+              checked={!f.forSale}
+              onChange={(raw) => set({ forSale: !raw, trackStock: raw ? true : f.trackStock })}
+              label="Сырьё для техкарт"
+              description="Рис, мясо, мука: принимают и списывают на складе, продают только в блюдах"
+            />
+          </Show>
           <Show when={inGroup}>
             <Switch
               checked={ownPrice()}
@@ -203,7 +209,7 @@ export function ProductSheet(props: {
 
         <FormStep n={2} title="Остаток">
           <Show when={!hasRecipe()} fallback={<p class="text-[14px] text-muted-foreground">Своего остатка у блюда нет: продажа списывает продукты по техкарте.</p>}>
-            <Switch checked={!f.trackStock} onChange={(v) => set({ trackStock: !v })} label="Не списывать остаток" description="Для услуг: аренда кия, час на приставке" />
+            <Switch checked={!f.trackStock} onChange={(v) => set({ trackStock: !v })} label="Не списывать остаток" description={terms.toOrder ? 'Блюда готовят на заказ — считать нечего. Напитки в бутылках и готовое лучше считать: выключите' : 'Для услуг и всего, что не считаете поштучно: доставка, упаковка, аренда'} />
             <div class={formRow}>
               <Show
                 when={!product}
@@ -213,7 +219,7 @@ export function ProductSheet(props: {
                   </Field>
                 }
               >
-                <Field label={f.byWeight ? 'Остаток, кг' : 'Остаток'} error={form.of('stockQty')}>
+                <Field label={f.byWeight ? 'Остаток, кг' : 'Остаток'} hint={f.trackStock && !f.stockQty ? 'Пусто — ноль: продать нельзя, пока не оформите приход' : undefined} error={form.of('stockQty')}>
                   <Show
                     when={f.byWeight}
                     fallback={<NumberStepper value={f.stockQty} onChange={(stockQty) => set({ stockQty })} min={0} max={100000} suffix={UNIT_LABELS[f.unit]} disabled={!f.trackStock} label="Остаток" />}
@@ -251,7 +257,7 @@ export function ProductSheet(props: {
           </Show>
         </FormStep>
 
-        <Show when={recipeAllowed()}>
+        <Show when={cooks && recipeAllowed()}>
           <MoreFields
             label="Техкарта — из чего готовят"
             summary={lines().length ? `${lines().length} прод. · себестоимость ${formatUZS(recipeCost())}` : 'для блюд: продажа спишет продукты со склада'}

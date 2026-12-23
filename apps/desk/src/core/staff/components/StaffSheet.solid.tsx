@@ -8,7 +8,7 @@ import { useAuth } from '../../../solid/shared/auth';
 import { Icon } from '../../../solid/shared/icons.solid';
 import { ScreenPart } from '../../../solid/shared/ScreenPart.solid';
 import { Alert, Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
-import { Field, FormStep, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, formRow, useAction, useFormError } from '../../../solid/shared/ui';
+import { Button, Field, FormStep, MoneyInput, NumberStepper, Sheet, SheetActions, Switch, fieldMsg, formRow, useAction, useFormError } from '../../../solid/shared/ui';
 import { GROUPS } from '../staff.perms';
 import type { StaffUser } from '../staff.types';
 import { rpc } from '@/shared/rpc';
@@ -71,6 +71,8 @@ export function StaffSheet(props: { u: StaffUser | null; presets: Presets; onClo
   });
 
   const isOwner = () => role() === 'owner';
+  // Новому сотруднику права роли обычно подходят: длинный список — по кнопке. У существующего он сразу на виду
+  const [showPerms, setShowPerms] = createSignal(!!u);
   const customized = () => {
     const preset = props.presets[role()] ?? [];
     return !isOwner() && (perms().length !== preset.length || perms().some((p) => !preset.includes(p)));
@@ -198,36 +200,48 @@ export function StaffSheet(props: { u: StaffUser | null; presets: Presets; onClo
           <Show when={form.of('permissions')}>
             <div class={fieldMsg}>{form.of('permissions')}</div>
           </Show>
-          <For each={permGroups()}>
-            {(g) => (
-              <div class="rounded-md border border-border px-3 pt-1 pb-2">
-                <div class="pt-2.5 pb-0.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">
-                  {/* Подписи по отрасли: «Бар» в магазине — «Касса» */}
-                  {g.title === 'Бар' ? terms().bar : groupTitle(g.title)}
-                </div>
-                <Index each={g.items}>
-                  {(it) => (
-                    <Switch
-                      checked={perms().includes(it().perm)}
-                      onChange={(v) => toggle(it().perm, v)}
-                      label={it().perm === 'bar.sell' && terms().bar !== 'Бар' ? 'Продажа товаров' : it().label}
-                      description={<PermHint it={it()} />}
-                    />
-                  )}
-                </Index>
-                <Show when={g.title === 'Деньги' && perms().includes('discount.apply')}>
-                  <Field label="Лимит скидки, %" hint="Например, «может давать скидку до 10%»" error={form.of('discountLimitPct')}>
-                    <NumberStepper value={discountLimit()} onChange={setDiscountLimit} min={0} max={100} step={5} suffix="%" label="Лимит скидки" />
-                  </Field>
-                </Show>
-                <Show when={g.title === 'Деньги' && hasModule('debts') && perms().includes('debts.manage')}>
-                  <Field label="Лимит списания долга" hint="Сколько сотрудник может списать за раз" error={form.of('writeoffLimit')}>
-                    <MoneyInput value={writeoff()} onChange={setWriteoff} />
-                  </Field>
-                </Show>
+          <Show
+            when={showPerms()}
+            fallback={
+              <div class="flex flex-wrap items-center justify-between gap-3 rounded-md border border-border p-3">
+                <span class="min-w-[220px] flex-1 text-[14px] text-muted-foreground">Обычные для этой роли — менять не обязательно. Поправить можно и потом.</span>
+                <Button size="sm" onClick={() => setShowPerms(true)}>
+                  Посмотреть и изменить
+                </Button>
               </div>
-            )}
-          </For>
+            }
+          >
+            <For each={permGroups()}>
+              {(g) => (
+                <div class="rounded-md border border-border px-3 pt-1 pb-2">
+                  <div class="pt-2.5 pb-0.5 text-[12px] font-bold tracking-[0.05em] text-muted-foreground uppercase">
+                    {/* Подписи по отрасли: «Бар» в магазине — «Касса» */}
+                    {g.title === 'Бар' ? terms().bar : groupTitle(g.title)}
+                  </div>
+                  <Index each={g.items}>
+                    {(it) => (
+                      <Switch
+                        checked={perms().includes(it().perm)}
+                        onChange={(v) => toggle(it().perm, v)}
+                        label={it().perm === 'bar.sell' && terms().bar !== 'Бар' ? 'Продажа товаров' : it().label}
+                        description={<PermHint it={it()} />}
+                      />
+                    )}
+                  </Index>
+                  <Show when={g.title === 'Деньги' && perms().includes('discount.apply')}>
+                    <Field label="Лимит скидки, %" hint="Например, «может давать скидку до 10%»" error={form.of('discountLimitPct')}>
+                      <NumberStepper value={discountLimit()} onChange={setDiscountLimit} min={0} max={100} step={5} suffix="%" label="Лимит скидки" />
+                    </Field>
+                  </Show>
+                  <Show when={g.title === 'Деньги' && hasModule('debts') && perms().includes('debts.manage')}>
+                    <Field label="Лимит списания долга" hint="Сколько сотрудник может списать за раз" error={form.of('writeoffLimit')}>
+                      <MoneyInput value={writeoff()} onChange={setWriteoff} />
+                    </Field>
+                  </Show>
+                </div>
+              )}
+            </For>
+          </Show>
         </Show>
       </FormStep>
     </Sheet>

@@ -8,6 +8,7 @@ export const tournamentsReport: ReportPart = {
     const tournamentRevenue = paid('tournament');
     return { fields: { tournamentRevenue }, revenue: tournamentRevenue, discounts: 0, cogs: 0, checks: 0 };
   },
+  earned: { source: 'tournament' },
   paymentRows: {
     joins: `LEFT JOIN tournaments ptr ON p.ref_type = 'tournament' AND ptr.id = p.ref_id`,
     select: `ptr.name AS tournament_name`,

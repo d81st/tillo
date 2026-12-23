@@ -21,6 +21,11 @@ export interface ReportPart {
   directChannel?: string;
   /** Деньги отрасли за период или смену */
   numbers?(db: Db, f: ReportFilter, ctx: NumbersContext): Promise<PartNumbers>;
+  /**
+   * Из каких строк сложилась выручка из numbers: по ним ядро само раскладывает её по часам, дням и сотрудникам. Без этого итог
+   * верный, а графики — нет (учебник, глава 64). Не нужно, если срезы часть делает сама (report).
+   */
+  earned?: Earned;
   /** Поля из numbers, которые шапка показывает в «Сегодня» */
   headline?: string[];
   /** Срезы полного отчёта и пульта: часы, дни, сотрудники, свои таблицы */
@@ -40,6 +45,19 @@ export interface ReportPart {
   /** Строки журнала оплат в раскрытии: свои присоединения и подпись строки */
   paymentRows?: PaymentRows;
 }
+
+/** source — выручка и есть оплаты этого вида в журнале; иначе — свои строки: откуда (с условием периода) и колонки */
+type Earned =
+  | { source: string }
+  | {
+      from(f: ReportFilter): string;
+      at: string;
+      /** До скидки, как revenue в numbers */
+      amount: string;
+      discount?: string;
+      /** Кто принял — для среза по сотрудникам */
+      by?: string;
+    };
 
 /** Оплаты одного вида: source в журнале (+ условие) → строка кассы */
 export interface PaymentLine {

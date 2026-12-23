@@ -32,7 +32,7 @@ const manages = (c: SettingsCtx) => c.canAny('settings.manage', 'reports.view');
  * Вкладки и карточки модулей отраслей приходят из реестра экранов.
  */
 const CORE_TABS: TabDef[] = [
-  { value: 'business', label: 'Клуб', order: 10, visible: manages, view: BusinessTab },
+  { value: 'business', label: 'Бизнес', order: 10, visible: manages, view: BusinessTab },
   { value: 'modules', label: 'Модули', order: 20, visible: manages, view: ModulesTab },
   { value: 'devices', label: 'Устройства', order: 80, visible: (c) => c.canAny('settings.manage'), view: lazy(() => import('./components/DevicesTab.solid')) },
   { value: 'payments', label: 'Оплата и чеки', order: 81, visible: (c) => c.canAny('settings.manage'), view: lazy(() => import('../payments/components/PayIntegrationsTab.solid')) },

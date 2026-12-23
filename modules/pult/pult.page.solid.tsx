@@ -23,6 +23,7 @@ import { AttentionList, buildAlerts } from './components/Attention.solid';
 import { PultKpis } from './components/Kpis.solid';
 import { ActivityFeed, BarToday, DebtsPanel, HourlyChart, MoneyToday } from './components/panels.solid';
 import { Panel, calm, legend } from './components/parts.solid';
+import { StartPanel } from './components/Start.solid';
 import { Announcements } from './components/Team.solid';
 import { businessDayWindow, sameTimeDelta } from './pult.time';
 
@@ -385,6 +386,7 @@ export default function PultPage() {
         <Alert variant="warning">Тестовая оплата включена: гость может нажать «оплачено», деньги при этом не списываются. Выключится сама через сутки или в Настройки → Оплата и чеки.</Alert>
       </Show>
       {shiftBanner()}
+      <StartPanel />
 
       <Show
         when={desktop()}

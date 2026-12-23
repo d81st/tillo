@@ -336,7 +336,7 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
   const check = async (when: string) => {
     const s = (await t.admin.shifts.current()).shift!;
     const head = (await t.owner.reports.summary()) as unknown as { shift: { expectedCash: number; cardIn: number; revenue: number }; debts: { total: number } };
-    const rep = (await t.owner.reports.full({})) as unknown as { kpi: { revenue: number }; directions: { expenses: number } };
+    const rep = (await t.owner.reports.full({})) as unknown as { kpi: { revenue: number }; directions: { expenses: number }; byHour: Array<{ revenue: number }>; days: Array<{ totalRevenue: number }> };
     const same = (what: string, got: number, want: number) => assert.equal(got, want, `${when}: ${what} — сервер ${got}, на деле ${want} (разница ${got - want})\nSEED=${seed}\n${log.slice(-40).join('\n')}`);
     // Баллы за возвраты и отмены сервер делит сам — берём с него только их, остальное посчитано здесь
     for (const { saleId } of returned.splice(0)) {
@@ -353,6 +353,8 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
     same('шапка: выручка', head.shift.revenue, revenue);
     same('отчёт за день: выручка', rep.kpi.revenue, dayRevenue + revenue);
     same('отчёт за день: расходы', rep.directions.expenses, dayExpenses + expenses);
+    same('по часам вместе', rep.byHour.reduce((x, h) => x + h.revenue, 0), rep.kpi.revenue);
+    same('по дням вместе', rep.days.reduce((x, d) => x + d.totalRevenue, 0), rep.kpi.revenue);
     let all = 0;
     for (const p of people) {
       const l = await t.owner.debts.ledger({ id: p });

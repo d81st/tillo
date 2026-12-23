@@ -72,6 +72,7 @@ export { docxText, makePng } from './core/documents/documents.testkit.js';
 /** Вложения: свои фото и документы у объектов модуля */
 export { countFiles, countImagesMany, filesEnabled, listEmbeddable, readStoredBytes, type FileOwner } from './core/files/index.js';
 /** Нумерация: свой ряд номеров у модуля (дела, заключения) */
+export type { StartPart } from './core/start/index.js';
 export { checkManualNumber, nextNumber, type NumberSeries } from './core/numbering/index.js';
 /** Суммы и даты для документов: прописью по-узбекски, денежный и десятичный вид, узбекская дата */
 export { formatDecimal, formatMoney, formatUzDate, numberToWordsUz } from './core/lib/words.js';

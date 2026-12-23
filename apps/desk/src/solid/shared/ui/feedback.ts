@@ -3,6 +3,7 @@ import { ApiError, errorMessage } from '../../../shared/api';
 import type { ConfirmFn } from '../../../shared/ui/feedback.types';
 import type { ToastApi } from '../../../shared/ui/feedback.types';
 import { useShell } from '../../shell';
+import { askShift } from '../shift';
 
 /** Уведомления оболочки (Sonner): на телефоне сверху, на компьютере справа внизу */
 export function useToast(): ToastApi {
@@ -17,6 +18,13 @@ export function useConfirm(): ConfirmFn {
 /** Выполнить действие (как useAction): блокировка кнопки на время запроса, тост при успехе, ошибка — тостом */
 export function useAction() {
   const toast = useToast();
+  const { auth } = useShell();
+  /** Смена не открыта — с кнопкой открыть её здесь же; кому нельзя, тому — кого позвать */
+  const say = (err: unknown) => {
+    if (!(err instanceof ApiError) || err.code !== 'NO_SHIFT') return toast.error(errorMessage(err));
+    if (auth().can('shift.open')) toast.fix('Смена не открыта — без неё деньги не принять', 'Открыть смену', askShift);
+    else toast.error('Смена не открыта. Её открывает кассир или администратор.');
+  };
   const [pending, setPending] = createSignal(false);
   let busy = false;
   const run = async <T>(fn: () => Promise<T>, opts: { success?: string; onError?: (e: unknown) => boolean | void } = {}): Promise<T | undefined> => {
@@ -28,7 +36,7 @@ export function useAction() {
       if (opts.success) toast.success(opts.success);
       return r;
     } catch (err) {
-      if (!opts.onError || !opts.onError(err)) toast.error(errorMessage(err));
+      if (!opts.onError || !opts.onError(err)) say(err);
       return undefined;
     } finally {
       busy = false;

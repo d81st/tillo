@@ -13,6 +13,7 @@ export const hotelScreen: ScreenModule = {
   sellsWith: ['hotel'],
   cashLines: [{ channel: 'rooms', order: 40, source: 'stay', label: 'Номера, доплата при выезде' }],
   report: {
+    csv: { days: [['Номера', (d) => d.revenue]] },
     directions: {
       order: 20,
       lines: (r) => {
@@ -23,7 +24,7 @@ export const hotelScreen: ScreenModule = {
       },
     },
   },
-  pult: { money: (r) => ({ label: 'Номера', value: r.directions.roomsRevenue ?? 0, color: 'bg-[var(--muted)]', show: (r.directions.roomsRevenue ?? 0) > 0 }) },
+  pult: { sells: true, money: (r) => ({ label: 'Номера', value: r.directions.roomsRevenue ?? 0, color: 'bg-[var(--muted)]', show: (r.directions.roomsRevenue ?? 0) > 0 }) },
   shift: { revenue: { order: 10, text: (s) => (s.roomsRevenue ? `номера ${formatUZS(s.roomsRevenue)}` : null) } },
   audit: {
     actions: {

@@ -6,6 +6,8 @@ export interface ToastApi {
   info: (text: string) => void;
   /** Успех с кнопкой действия в самом уведомлении (например, «Отменить» после случайного нажатия) */
   action: (text: string, label: string, onClick: () => void) => void;
+  /** Ошибка, которую можно исправить сразу: кнопка в самом уведомлении («Открыть смену») */
+  fix: (text: string, label: string, onClick: () => void) => void;
 }
 
 export interface ConfirmOptions {

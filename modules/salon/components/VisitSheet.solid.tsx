@@ -180,7 +180,7 @@ export default function VisitSheet(props: { visit: Visit; masters: SalonMaster[]
 
         {/* Администратор выбирает мастера при старте (или передаёт клиента другому) */}
         <Show when={manage() && canEdit() && v().status !== 'in_service' && v().status !== 'finished'}>
-          <Field label="Мастер">
+          <Field label="Мастер" hint={startMaster() ? undefined : 'Выберите мастера, который берёт клиента, — и нажмите «Начать»'}>
             <NativeSelect
               value={startMaster()}
               onChange={async (e) => {

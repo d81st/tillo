@@ -2,6 +2,7 @@ import { createMemo, createSignal, Show } from 'solid-js';
 import { formatUZS } from '../../../shared/format';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
+import { useTerms } from '../../../solid/shared/industry';
 import { useNavigate } from '../../../solid/shared/router';
 import { Button, EmptyState, Sheet, SheetActions, Skeleton, useAction } from '../../../solid/shared/ui';
 import { addToCart, cartLines, cartTotal, type Cart } from '../cart.lines';
@@ -22,6 +23,7 @@ export default function AddItemsSheet(props: {
   onDone: () => void;
 }) {
   const { can } = useAuth();
+  const terms = useTerms();
   const navigate = useNavigate();
   const { run, pending } = useAction();
   const q = createLiveQuery(productsList);
@@ -40,7 +42,7 @@ export default function AddItemsSheet(props: {
 
   return (
     <Sheet
-      title={props.visitId ? `Товары — ${props.stationName}` : `Бар на ${props.stationName}`}
+      title={props.visitId ? `Товары — ${props.stationName}` : `${terms().bar} на ${props.stationName}`}
       onClose={props.onClose}
       locked={pending()}
       wide
@@ -54,11 +56,11 @@ export default function AddItemsSheet(props: {
               <EmptyState
                 icon="box"
                 title="Товаров нет"
-                text="Сначала добавьте товары в разделе «Бар»."
+                text={`Сначала добавьте товары в разделе «${terms().bar}».`}
                 action={
                   can('bar.manage') ? (
                     <Button tone="primary" icon="plus" onClick={() => navigate('/bar')}>
-                      Перейти в Бар
+                      Открыть «{terms().bar}»
                     </Button>
                   ) : undefined
                 }

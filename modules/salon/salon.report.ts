@@ -32,6 +32,8 @@ export const salonReport: ReportPart = {
     };
   },
 
+  earned: { from: (f) => `visits v WHERE ${done(f)}`, at: 'v.finished_at', amount: 'v.services_amount', discount: 'v.discount_amount', by: 'v.closed_by' },
+
   // Новые записи клиентов через Telegram, отмены клиентом, оплаченные визиты
   activity({ on, can, who, since, tz }) {
     if (!on('salon') || !(can('visits.manage') || can('reports.view'))) return [];

@@ -80,7 +80,7 @@ export function TrustScale(props: { status: TrustStatus; limits: { normal: numbe
   const what = (t: TrustStatus) =>
     ({
       reliable: `Возвращает вовремя. Лимит ${props.limits ? formatUZS(props.limits.reliable) : 'повышенный'}.`,
-      normal: `Обычные условия. Лимит ${props.limits ? formatUZS(props.limits.normal) : 'клуба'}.`,
+      normal: `Обычные условия. Лимит ${props.limits ? formatUZS(props.limits.normal) : 'бизнеса'}.`,
       watch: 'Были просрочки. Долг записывает только администратор.',
       stop: 'В долг не дают. Исключение — администратор, с причиной.',
     })[t];

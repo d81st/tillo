@@ -22,7 +22,9 @@ export const expertiseScreen: ScreenModule = {
     roles: [{ role: 'master', label: 'Эксперт', when: (c) => !c.hasModule('salon') && !c.hasModule('school') }],
   },
   cashLines: [{ channel: 'expertise', order: 90, source: 'expertise', label: 'Автоэкспертиза — оплаты' }],
+  pult: { sells: true, money: (r) => ({ label: 'Экспертиза', value: r.directions.expertiseRevenue ?? 0, color: 'bg-pause', show: (r.directions.expertiseRevenue ?? 0) > 0 }) },
   report: {
+    csv: { days: [['Экспертиза', (d) => d.revenue]] },
     directions: {
       order: 90,
       lines: (r) =>

@@ -20,7 +20,9 @@ export const schoolScreen: ScreenModule = {
       { perm: 'school.refund', label: 'Возврат за обучение', desc: 'Вернуть переплату из кассы, когда ученик ушёл', on: 'Ученик ушёл посреди месяца — администратор возвращает переплату наличными.', off: 'Возврат переплаты делает администратор.', group: 'Учебный центр', groupOrder: 70, order: 40 },
     ], roles: [{ role: 'master', label: 'Учитель', when: (c) => !c.hasModule('salon') }] },
   cashLines: [{ channel: 'tuition', order: 70, source: 'tuition', label: 'Оплата обучения' }],
+  pult: { sells: true, money: (r) => ({ label: 'Обучение', value: r.directions.tuitionRevenue ?? 0, color: 'bg-pause', show: (r.directions.tuitionRevenue ?? 0) > 0 }) },
   report: {
+    csv: { days: [['Обучение', (d) => d.revenue]] },
     directions: {
       order: 40,
       lines: (r) =>

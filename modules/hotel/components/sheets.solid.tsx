@@ -1,5 +1,5 @@
 import { createSignal, For, Show } from 'solid-js';
-import { formatDate, formatUZS } from '@/shared/format';
+import { addDays, formatDate, formatUZS } from '@/shared/format';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Button, Field, Sheet, SheetActions, useAction } from '@/solid/shared/ui';
 import { Input } from '@/solid/components/ui/parts.solid';
@@ -61,7 +61,12 @@ export function NewStay(props: { room: Room; today: string; onClose: () => void;
   const [phone, setPhone] = createSignal('');
   const [passport, setPassport] = createSignal('');
   const [arrivesOn, setArrives] = createSignal(props.today);
-  const [departsOn, setDeparts] = createSignal('');
+  // Чаще всего — на одну ночь; сдвинули заезд позже выезда — выезд идёт следом, и кнопка не гаснет молча
+  const [departsOn, setDeparts] = createSignal(addDays(props.today, 1));
+  const setArrival = (d: string) => {
+    setArrives(d);
+    if (d && departsOn() <= d) setDeparts(addDays(d, 1));
+  };
   const [checkIn, setCheckIn] = createSignal(props.room.status === 'free');
   const save = () =>
     run(() => rpc.hotel.stays.create({ roomId: props.room.id, guestName: guestName(), phone: phone(), passport: passport(), arrivesOn: arrivesOn(), departsOn: departsOn(), checkIn: checkIn() }), {
@@ -84,9 +89,9 @@ export function NewStay(props: { room: Room; today: string; onClose: () => void;
           <Input value={passport()} onInput={text(setPassport)} maxLength={20} />
         </Field>
         <Field label="Заезд">
-          <Input type="date" value={arrivesOn()} onInput={text(setArrives)} />
+          <Input type="date" value={arrivesOn()} onInput={text(setArrival)} />
         </Field>
-        <Field label="Выезд">
+        <Field label="Выезд" error={departsOn() > arrivesOn() ? undefined : 'Выезд — позже заезда, хотя бы на день'}>
           <Input type="date" value={departsOn()} onInput={text(setDeparts)} />
         </Field>
         <Show when={props.room.status !== 'occupied'}>
@@ -109,7 +114,12 @@ export function GroupStay(props: { rooms: Room[]; today: string; onClose: () => 
   const [phone, setPhone] = createSignal('');
   const [passport, setPassport] = createSignal('');
   const [arrivesOn, setArrives] = createSignal(props.today);
-  const [departsOn, setDeparts] = createSignal('');
+  // Чаще всего — на одну ночь; сдвинули заезд позже выезда — выезд идёт следом, и кнопка не гаснет молча
+  const [departsOn, setDeparts] = createSignal(addDays(props.today, 1));
+  const setArrival = (d: string) => {
+    setArrives(d);
+    if (d && departsOn() <= d) setDeparts(addDays(d, 1));
+  };
   const [checkIn, setCheckIn] = createSignal(true);
   const toggle = (id: number) => setPicked((cur) => (cur.includes(id) ? cur.filter((x) => x !== id) : [...cur, id]));
   const save = () =>
@@ -157,9 +167,9 @@ export function GroupStay(props: { rooms: Room[]; today: string; onClose: () => 
           <Input value={passport()} onInput={text(setPassport)} maxLength={20} />
         </Field>
         <Field label="Заезд">
-          <Input type="date" value={arrivesOn()} onInput={text(setArrives)} />
+          <Input type="date" value={arrivesOn()} onInput={text(setArrival)} />
         </Field>
-        <Field label="Выезд">
+        <Field label="Выезд" error={departsOn() > arrivesOn() ? undefined : 'Выезд — позже заезда, хотя бы на день'}>
           <Input type="date" value={departsOn()} onInput={text(setDeparts)} />
         </Field>
         <label class="flex items-center gap-2 text-[14px]">

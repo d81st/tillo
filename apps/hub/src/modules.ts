@@ -6,6 +6,7 @@
 import { registerReportPart } from './core/reports/index.js';
 import { registerTrustSource } from './core/trust/index.js';
 import { registerFileOwner } from './core/files/index.js';
+import { registerStart } from './core/start/index.js';
 import { registerNumberSeries } from './core/numbering/index.js';
 import { registerDocumentKind } from './core/documents/index.js';
 import { registerBotSection, registerTelegramTick } from './core/telegram/index.js';
@@ -14,12 +15,13 @@ import { longSessionTick, sessionSaleHolder, sessionsReport, sessionsTrust } fro
 import { bookingsReport, bookingsTrust } from '@modules/club/bookings/index.js';
 import { membershipsReport, membershipsTrust } from '@modules/club/memberships/index.js';
 import { tournamentsReport, tournamentsTrust } from '@modules/club/tournaments/index.js';
-import { salonBot, salonRemind, salonReport, visitSaleHolder } from '@modules/salon/index.js';
-import { hotelArrival, hotelBot, hotelReport, hotelSaleOrigin } from '@modules/hotel/index.js';
-import { schoolBot, schoolRemindTick, schoolReport } from '@modules/school/index.js';
-import { shopBot, shopSaleOrigin } from '@modules/shop/index.js';
-import { cafeReport, cafeSaleOrigin } from '@modules/cafe/index.js';
-import { pchallBillingUnit, pchallDemo, pchallReport, pchallSaleKeeper, pchallTrust } from '@modules/pchall/index.js';
+import { stationsStart } from '@modules/club/stations/index.js';
+import { salonBot, salonRemind, salonReport, salonStart, visitSaleHolder } from '@modules/salon/index.js';
+import { hotelArrival, hotelBot, hotelReport, hotelSaleOrigin, hotelStart } from '@modules/hotel/index.js';
+import { schoolBot, schoolRemindTick, schoolReport, schoolStart } from '@modules/school/index.js';
+import { shopBot, shopSaleOrigin, shopStart } from '@modules/shop/index.js';
+import { cafeReport, cafeSaleOrigin, cafeStart } from '@modules/cafe/index.js';
+import { pchallBillingUnit, pchallDemo, pchallReport, pchallSaleKeeper, pchallStart, pchallTrust } from '@modules/pchall/index.js';
 import { registerBillingUnit } from './core/billing/billing.units.js';
 import { conclusionKind, expertiseFiles, expertiseNumbers, expertiseReport } from '@modules/expertise/index.js';
 import { registerDemoScenario } from './core/demo/index.js';
@@ -35,6 +37,8 @@ export function registerModules() {
   for (const part of [sessionsReport, bookingsReport, membershipsReport, tournamentsReport, salonReport, hotelReport, schoolReport, cafeReport, pchallReport, expertiseReport]) {
     registerReportPart(part);
   }
+  // Новый бизнес: с чего начать в каждой отрасли
+  for (const p of [stationsStart, salonStart, cafeStart, shopStart, hotelStart, schoolStart, pchallStart]) registerStart(p);
   // Баллы доверия: условия отраслей (сессии, брони, абонементы, турниры, ПК-зал)
   for (const src of [sessionsTrust, bookingsTrust, membershipsTrust, tournamentsTrust, pchallTrust]) registerTrustSource(src);
   // Вложения: к чему отрасли разрешают прикладывать фото и документы

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { unwrap } from 'solid-js/store';
 import { cn } from '@/lib/utils';
-import { formatTime, formatUZS } from '@/shared/format';
+import { formatTime, formatUZS, plural } from '@/shared/format';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery, createNow } from '@/solid/shared/hooks';
 import { useNavigate } from '@/solid/shared/router';
@@ -42,7 +42,8 @@ export default function CafePage() {
   const orders = () => board.data()?.orders ?? [];
   const byTable = createMemo(() => new Map(orders().filter((o) => o.tableId).map((o) => [o.tableId!, o])));
   const takeaway = () => orders().filter((o) => !o.tableId);
-  const zones = createMemo(() => [...new Set(tables().map((t) => t.zone))], undefined, { equals: (a, b) => a.join('\u0000') === b.join('\u0000') });
+  // Сравниваем поштучно: у столов без зоны список зон — [''], и склеенный в строку он неотличим от пустого — зал был бы пуст
+  const zones = createMemo(() => [...new Set(tables().map((t) => t.zone))], undefined, { equals: (a, b) => a.length === b.length && a.every((z, i) => z === b[i]) });
   const busy = () => tables().filter((t) => byTable().has(t.id)).length;
   const ready = () => orders().reduce((s, o) => s + o.readyCount, 0);
   const reservations = () => board.data()?.reservations ?? [];
@@ -104,7 +105,7 @@ export default function CafePage() {
       >
         <span class="flex w-full items-center justify-between gap-1">
           <b class="truncate font-heading text-[16px]">{t.name}</b>
-          <span class="shrink-0 text-[12px] text-muted-foreground">{t.seats} мест</span>
+          <span class="shrink-0 text-[12px] text-muted-foreground">{t.seats} {plural(t.seats, 'место', 'места', 'мест')}</span>
         </span>
         <Show when={o()} fallback={<span class="mt-auto text-[13px] text-money-in">свободен</span>}>
           {(ord) => (

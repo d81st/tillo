@@ -107,7 +107,7 @@ function ReservationForm(props: { r: Reservation | null; tables: CafeTable[]; da
           <For each={fit().length ? fit() : props.tables}>
             {(t) => (
               <option value={t.id}>
-                {t.name} · {t.seats} мест{t.zone ? ` · ${t.zone}` : ''}
+                {t.name} · {t.seats} {plural(t.seats, 'место', 'места', 'мест')}{t.zone ? ` · ${t.zone}` : ''}
               </option>
             )}
           </For>

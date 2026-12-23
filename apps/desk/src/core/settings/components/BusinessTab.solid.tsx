@@ -51,7 +51,7 @@ function businessErrors(f: Form, withDebts: boolean, withShifts: boolean): Recor
     if (o) e.checklistOpen = o;
     if (c) e.checklistClose = c;
   }
-  if (!s.name.trim()) e.name = 'Укажите название клуба';
+  if (!s.name.trim()) e.name = 'Укажите название';
   if (!phoneIsValid(s.phone)) e.phone = 'Телефон — в формате +998 XX XXX XX XX';
   // Модуль «Долги» выключен — его поля скрыты и не проверяются
   if (withDebts) {
@@ -148,12 +148,12 @@ function BusinessCards() {
           <>
             <Card as="section" class={formStack}>
               <CardTitle>
-                <Icon name="settings" size={20} /> Клуб
+                <Icon name="settings" size={20} /> Бизнес
                 <span data-slot="badge" class={badgeVariants()} style={{ 'margin-left': 'auto' }}>
                   {badge()}
                 </span>
               </CardTitle>
-              <Field label="Название клуба *" error={fieldErr('name')}>
+              <Field label="Название *" error={fieldErr('name')}>
                 <Input type="text" value={s().name} maxLength={60} disabled={!editable()} onInput={(e) => setS({ name: e.currentTarget.value })} />
               </Field>
               <Field label="Телефон" error={fieldErr('phone')}>
@@ -193,11 +193,11 @@ function BusinessCards() {
                   disabled={!editable()}
                   onChange={async (v) => {
                     // Выключение переносит всё со склада на бар — спрашиваем
-                    if (!v && !(await confirm({ title: 'Выключить отдельный склад?', message: 'Всё, что сейчас на складе, перейдёт на бар. Дальше будет один остаток — на баре.', confirmText: 'Выключить' })).ok) return;
+                    if (!v && !(await confirm({ title: 'Выключить отдельный склад?', message: 'Всё, что сейчас на складе, перейдёт к продаже. Дальше будет один общий остаток.', confirmText: 'Выключить' })).ok) return;
                     setS({ separateWarehouse: v });
                   }}
                   label="Отдельный склад"
-                  description="Товар хранится на складе, продают только с бара: кассир выдаёт со склада в бар. Выключено — один остаток, всё за стойкой"
+                  description="Товар хранится на складе, а продают с витрины: кассир выдаёт со склада. Выключено — один остаток на всё"
                 />
               </Show>
               <Field
@@ -205,7 +205,7 @@ function BusinessCards() {
                 hint={
                   (s().idleLogoutMin ?? 0)
                     ? `Если ${s().idleLogoutMin} минут никто не касается экрана, сотрудник выходит из аккаунта (за минуту — предупреждение). Для общего планшета кассы. Владельца не касается.`
-                    : 'Выключено: сотрудник остаётся в аккаунте, пока сам не выйдет. Удобно, когда экран с таймерами просто открыт на пульте.'
+                    : 'Выключено: сотрудник остаётся в аккаунте, пока сам не выйдет. Удобно, когда пульт просто открыт на экране.'
                 }
               >
                 <Segmented

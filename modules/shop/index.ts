@@ -8,3 +8,5 @@ export { notifyShopOrder } from './shop.telegram.js';
 export { shopBot } from './shop.telegram.js';
 /** Что делать, если чек этого дела удалили на кассе (подключение — src/modules.ts) */
 export { shopSaleOrigin } from './shop.origin.js';
+/** Первые шаги нового бизнеса (подключение — src/modules.ts) */
+export { shopStart } from './shop.start.js';

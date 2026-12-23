@@ -69,6 +69,43 @@ async function partSlices(db: Db, f: ReportFilter, b: ReportBuilder, core: CoreN
   const p2 = w.params.slice(0, f.kind === 'shift' ? 1 : 2);
   const ctx = { w, p2, withTz: [...p2, config.businessTimezone], tzIdx: p2.length + 1, brief, numbers: { ...core.parts } };
   for (const part of reportParts()) await part.report?.(db, f, b, ctx);
+  await earnedSlices(db, f, b, ctx);
+}
+
+/**
+ * Выручка отраслей и возвраты товара по часам, дням и сотрудникам. Сумма часов и сумма дней обязаны равняться выручке отчёта —
+ * это держат случайные вечера (api-tests/evening.ts). Возврат — в час и день возврата, как в итоге; сотруднику не вычитается:
+ * вернуть мог не тот, кто продал.
+ */
+async function earnedSlices(db: Db, f: ReportFilter, b: ReportBuilder, c: { w: ReturnType<typeof where>; withTz: unknown[]; tzIdx: number; brief: boolean }) {
+  const rows = [`SELECT r.created_at AS at, -r.total AS amount, 0 AS discount, NULL::int AS uid, TRUE AS bar FROM sale_returns r WHERE ${c.w.returns}`];
+  for (const { earned: e } of reportParts()) {
+    if (!e) continue;
+    rows.push(
+      'source' in e
+        ? `SELECT p.created_at, p.amount, 0, p.created_by, FALSE FROM payments p WHERE p.voided_at IS NULL AND p.source = '${e.source}' AND ${c.w.payments}`
+        : `SELECT ${e.at}, ${e.amount}, ${e.discount ?? '0'}, ${e.by ?? 'NULL::int'}, FALSE FROM ${e.from(f)}`,
+    );
+  }
+  const { rows: out } = await db.query(
+    `SELECT EXTRACT(HOUR FROM x.at AT TIME ZONE $${c.tzIdx})::int AS h, (x.at AT TIME ZONE $${c.tzIdx})::date::text AS day, x.bar, x.uid,
+            COALESCE(NULLIF(u.full_name, ''), u.username) AS name, COUNT(*)::int AS n, SUM(x.amount)::bigint AS amount, SUM(x.discount)::bigint AS discount
+     FROM (${rows.join(' UNION ALL ')}) x LEFT JOIN users u ON u.id = x.uid GROUP BY 1, 2, 3, 4, 5`,
+    c.withTz,
+  );
+  const plus = (row: Row, key: string, v: number) => (row[key] = Number(row[key]) + v);
+  for (const r of out) {
+    const [amount, discount] = [num(r.amount), num(r.discount)];
+    b.hour(r.h).revenue += amount - discount;
+    if (c.brief) continue;
+    plus(b.day(r.day), r.bar ? 'barRevenue' : 'revenue', amount);
+    plus(b.day(r.day), 'discounts', discount);
+    if (r.uid === null) continue;
+    const e = b.employee(r.uid, r.name);
+    plus(e, 'revenue', amount - discount);
+    plus(e, 'discounts', discount);
+    b.checks(r.uid, r.n);
+  }
 }
 
 function kpiOf(core: CoreNumbers, b: ReportBuilder) {
@@ -169,7 +206,10 @@ export async function buildReport(db: Db, f: ReportFilter, opts?: { brief?: bool
   // Части отраслей — первыми: их сотрудники и дни идут в общий срез раньше продаж, как было
   await partSlices(db, f, b, core, false);
   for (const r of byHourSales.rows) b.hour(r.h).revenue += num(r.revenue);
-  for (const r of byDaySales.rows) b.day(r.day).barRevenue = num(r.revenue);
+  for (const r of byDaySales.rows) {
+    const d = b.day(r.day);
+    d.barRevenue = Number(d.barRevenue) + num(r.revenue);
+  }
   for (const r of byEmployeeSales.rows) {
     const e = b.employee(r.uid, r.name);
     e.sales = Number(e.sales) + r.n;

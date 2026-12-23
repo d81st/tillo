@@ -10,6 +10,8 @@ import BusinessSwitcher from '../core/platform/components/BusinessSwitcher.solid
 import SubscriptionBanner from '../core/billing/components/SubscriptionBanner.solid';
 import { useTerms } from '../solid/shared/industry';
 import { Icon } from '../solid/shared/icons.solid';
+import { ScreenPart } from '../solid/shared/ScreenPart.solid';
+import { closeShiftAsk, shiftAsked } from '../solid/shared/shift';
 import { getTheme, setTheme, type Theme } from '../shared/theme';
 import { roleLabel, initials } from '../shared/format';
 import { unlockAudio } from '../shared/beep';
@@ -236,7 +238,7 @@ export default function AppShell(props: { children: JSX.Element }) {
         <Show when={summary() && (statusLines().length > 0 || (canAny('reports.view') && summary()!.today))}>
           <div
             class="mx-3 mb-2.5 flex flex-none flex-col gap-1.5 rounded-[var(--radius-sm)] border border-border bg-surface-2 px-3 py-2 in-[.side-collapsed]:hidden [@media(max-height:960px)]:hidden"
-            aria-label="Коротко о клубе"
+            aria-label="Коротко о бизнесе"
           >
             <div class="flex items-baseline justify-between gap-2 text-[12.5px] text-muted-foreground">
               <For each={statusLines()}>
@@ -403,6 +405,7 @@ export default function AppShell(props: { children: JSX.Element }) {
         </For>
       </nav>
 
+      <Show when={shiftAsked() && screens().find((x) => x.shift?.open)}>{(m) => <ScreenPart load={m().shift!.open!} props={{ onClose: closeShiftAsk }} />}</Show>
       <Show when={drawer()}>
         <div class="fixed inset-0 z-60 animate-fade bg-[rgba(0,0,0,0.55)] in-data-[theme=light]:bg-[rgba(15,22,35,0.4)]" onClick={() => setDrawer(false)}>
           <aside

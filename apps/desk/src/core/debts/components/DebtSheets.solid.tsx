@@ -89,7 +89,7 @@ export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => vo
       <Field label="Вернуть до" error={form.of('dueDate')} hint={due() ? undefined : `По умолчанию — через ${term()} дн. (${formatDate(addDays(todayISO(), term()))})`}>
         <Chips
           options={[
-            { value: '', label: `Срок клуба · ${term()} дн.` },
+            { value: '', label: `Обычный срок · ${term()} дн.` },
             { value: addDays(todayISO(), 1), label: 'Завтра' },
             { value: addDays(todayISO(), 7), label: '+7 дней' },
             { value: addDays(todayISO(), 30), label: '+30 дней' },

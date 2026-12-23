@@ -26,6 +26,7 @@ export const salonScreen: ScreenModule = {
           : [];
       },
     },
+    csv: { days: [['Услуги', (d) => d.revenue]] },
     parts: [{ slot: 'main', order: 80, load: () => import('./components/SalonMastersCard.solid') }],
   },
   pult: {

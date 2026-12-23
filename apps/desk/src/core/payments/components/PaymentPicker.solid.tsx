@@ -90,7 +90,7 @@ export default function PaymentPicker(props: {
         <Field label="Срок возврата">
           <Chips
             options={[
-              { value: '', label: 'Срок клуба' },
+              { value: '', label: 'Обычный срок' },
               { value: todayISO(), label: 'Сегодня' },
               { value: addDays(todayISO(), 7), label: '+7 дней' },
               { value: addDays(todayISO(), 30), label: '+30 дней' },

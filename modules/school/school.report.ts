@@ -9,6 +9,7 @@ export const schoolReport: ReportPart = {
     const tuitionRevenue = paid('tuition');
     return { fields: { tuitionRevenue }, revenue: tuitionRevenue, discounts: 0, cogs: 0, checks: 0 };
   },
+  earned: { source: 'tuition' },
   paymentRows: {
     joins: `LEFT JOIN school_enrollments pse2 ON p.ref_type = 'school_enrollment' AND pse2.id = p.ref_id
             LEFT JOIN customers psch ON psch.id = pse2.customer_id
