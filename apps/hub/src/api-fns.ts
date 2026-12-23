@@ -6,7 +6,9 @@ import { SERVER_FNS } from './server-fns.js';
  * Сюда не входит управление: вход и сотрудники, подписка и платформа, ключи и подключения, фирменный стиль, журнал аудита.
  * Добавить ветку — осознанно: чужие сайты начнут на неё опираться, и ответы менять станет нельзя.
  */
-const { apps: _apps, ...pchall } = SERVER_FNS.pchall;
+// Всё, кроме подключения касс (apps): оно выдаёт коды доступа к залу
+const { apps, ...pchall } = SERVER_FNS.pchall;
+void apps;
 
 export const API_FNS = {
   customers: SERVER_FNS.customers,

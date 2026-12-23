@@ -123,7 +123,8 @@ function typed(path) {
 
 const inputOf = (schema) => {
   if (!schema) return null;
-  const { $schema: _version, ...json } = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+  const json = z.toJSONSchema(schema, { io: 'input', unrepresentable: 'any' });
+  delete json.$schema;
   // «Целое число» zod описывает пределами точности JavaScript — чужому сайту они ничего не говорят
   const clean = JSON.parse(JSON.stringify(json), (k, v) => (typeof v === 'number' && Math.abs(v) === Number.MAX_SAFE_INTEGER ? undefined : v));
   return JSON.stringify(clean).length > 40 ? clean : null;
