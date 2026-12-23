@@ -34,6 +34,13 @@ function Until([scriptblock]$cond, [string]$what, [int]$seconds = 60) {
 function OurClub { $s = Status; $s -and $s.club -eq 'CI Rust' -and -not $s.setup }
 function Service { Get-CimInstance Win32_Service -Filter "Name = 'TilloKassa'" }
 
+# База от прежней проверки остаётся после удаления кассы — так и задумано. Начинаем с чистой, но только на временной машине GitHub:
+# на настоящем компьютере это база клуба
+if (Test-Path $data) {
+  if ($env:GITHUB_ACTIONS -ne 'true') { throw "В $data уже есть база кассы — эта проверка только для временной машины" }
+  Remove-Item -Recurse -Force $data
+}
+
 # Нынешняя касса с настроенным клубом
 Install $Node 'node'
 Until { Status } 'нынешняя касса работает'
