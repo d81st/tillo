@@ -1,7 +1,7 @@
 //! Готовая программа целиком: запуск, вторая касса рядом, копия базы с перезапуском.
 #![allow(clippy::unwrap_used)]
 
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{Read, Write};
 use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
@@ -107,10 +107,9 @@ fn second_kassa_does_no_harm() {
 #[test]
 fn unknown_command_only_helps() {
     let (dir, port) = place("help");
-    let mut run = kassa(&dir, port).arg("--watch").spawn().unwrap();
-    let mut first = String::new();
-    BufReader::new(run.stdout.take().unwrap()).read_line(&mut first).unwrap();
-    assert_eq!((first.trim(), run.wait().unwrap().code()), ("Касса Tillo", Some(2)));
+    let run = kassa(&dir, port).arg("--watch").output().unwrap();
+    assert_eq!(run.status.code(), Some(2));
+    assert!(String::from_utf8_lossy(&run.stdout).starts_with("Касса Tillo"), "{run:?}");
     assert!(!dir.join("hall.db").exists());
     std::fs::remove_dir_all(dir).unwrap();
 }
