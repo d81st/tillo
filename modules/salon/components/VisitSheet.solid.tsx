@@ -2,6 +2,7 @@ import { createEffect, createSignal, For, on, Show, type JSX } from 'solid-js';
 import { ApiError } from '@/shared/api';
 import { formatDuration, formatPhone, formatTime, formatUZS, methodLabel } from '@/shared/format';
 import AddItemsSheet from '@/core/bar/components/AddItemsSheet.solid';
+import { refundText } from '@/core/payments/payments.choice';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
@@ -82,8 +83,7 @@ export default function VisitSheet(props: { visit: Visit; masters: SalonMaster[]
           const { refunded, ...visit } = r;
           q.setData(visit);
           props.onChanged();
-          const back = [refunded.cash ? `${formatUZS(refunded.cash)} наличными` : '', refunded.card ? `${formatUZS(refunded.card)} на карту` : ''].filter(Boolean).join(' и ');
-          toast.success(`Оплата отменена, визит ждёт оплаты.${back ? ` Верните клиенту ${back}` : ''}`);
+          toast.success(`Оплата отменена, визит ждёт оплаты. ${refundText(refunded)}`.trim());
         },
       });
     if (canEdit())

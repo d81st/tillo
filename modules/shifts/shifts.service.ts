@@ -100,6 +100,11 @@ export async function closeShift(b: CloseShiftInput, user: AuthUser) {
         throw new HttpError(409, `Сначала рассчитайте клиентов салона: ${unpaid.rows[0].n} у мастеров или ждут оплаты`, 'ACTIVE_VISITS');
       }
     }
+    // Гостиница: оплату выезда отменили, а заново не приняли — деньги остались бы в сданной смене ничьими
+    if (user.modules.includes('hotel')) {
+      const unpaid = await client.query(`SELECT COUNT(*)::int AS n FROM hotel_stays WHERE status = 'unpaid'`);
+      if (unpaid.rows[0].n > 0) throw new HttpError(409, `Сначала рассчитайте выехавших гостей: ${unpaid.rows[0].n} без оплаты`, 'UNPAID_STAYS');
+    }
     const sum = await shiftSummary(client, open.id);
 
     // Ревизия бара — как сверка наличных, только по товару: ждали столько, по факту столько.

@@ -60,6 +60,12 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
   const points = new Map(people.map((p) => [p, 0]));
   const sales: Sale[] = [];
   const live = new Map<number, { paid: number }>();
+  /** Закрытые столы: как отменить каждый в своей бухгалтерии */
+  const closedTables: Array<{ id: number; due: number; debtsBefore: Map<number, { who: number; n: number }>; undo: () => void }> = [];
+  /** Стол вернули к оплате: без новых товаров и скидки счёт обязан выйти тем же */
+  const reopened = new Map<number, number>();
+  /** Журнал долга на момент закрытия: уменьшенное им самим — после этой записи */
+  const ledgerAt = new Map<number, number>();
   const spent: number[] = [];
   const members: Array<{ id: number; customer: number }> = [];
   const log: string[] = [];
@@ -176,13 +182,17 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
         const x = await by.sales.create({ items: [{ productId: p.id, qty }], ref: { type: 'session', id } });
         assert.equal(x.total, p.price * qty);
         add(stock, p.id, -qty);
+        reopened.delete(id);
       };
     },
     продление: () => {
       const id = r.pick([...live.keys()]);
       if (!id) return null;
       const [by, minutes, undo] = [r.pick(tills), r.pick([15, 30, 45]), r.chance(0.3)];
-      return async () => void (undo ? await by.club.sessions.unextend({ id }) : await by.club.sessions.extend({ id, minutes }));
+      return async () => {
+        reopened.delete(id);
+        await (undo ? by.club.sessions.unextend({ id }) : by.club.sessions.extend({ id, minutes }));
+      };
     },
     пересадка: () => {
       const id = r.pick([...live.keys()]);
@@ -201,12 +211,15 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
         const got = await pool.query(`SELECT COALESCE(SUM(amount), 0) AS n FROM payments WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [id]);
         const lentBefore = await pool.query(`SELECT customer_id, COALESCE(SUM(amount - written_off), 0) AS n FROM debts WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL GROUP BY 1`, [id]);
         void got;
+        const debtsBefore = new Map((await pool.query(`SELECT id, customer_id, amount FROM debts WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [id])).rows.map((d) => [d.id as number, { who: d.customer_id as number, n: Number(d.amount) }]));
+        const mark = Number((await pool.query('SELECT COALESCE(MAX(id), 0) AS n FROM debt_ledger')).rows[0].n);
         const x = await by.club.sessions.close({
           id, early, membershipId: member?.id, longConfirmed: true, refundMethod,
           ...(lend ? { settlement: { payments: [], debt: { customerId: who } } } : { payRest: rest }),
           discount: percent ? { percent, reason: 'постоянный' } : undefined,
         });
         live.delete(id);
+        ledgerAt.set(id, mark);
         take(rest, lend ? 0 : x.paidNow);
         take(refundMethod, -x.refund);
         // Долг по сессии: сколько стало после закрытия, столько и записано — остальное сверит журнал должника
@@ -214,12 +227,42 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
         for (const d of lentBefore.rows) add(debt, d.customer_id, -Number(d.n));
         for (const d of lentAfter.rows) add(debt, d.customer_id, Number(d.n));
         revenue += x.totalAmount;
-        const earner = (await pool.query(`SELECT customer_id FROM loyalty_entries WHERE session_id = $1 AND kind = 'earn'`, [id])).rows[0];
+        const earner = (await pool.query(`SELECT customer_id FROM loyalty_entries WHERE session_id = $1 AND kind = 'earn' ORDER BY id DESC LIMIT 1`, [id])).rows[0];
+        const gross = x.totalAmount + x.discount;
+        if (reopened.has(id) && !early) assert.equal(gross, reopened.get(id), `стол ${id} после отмены оплаты: счёт другой`);
+        reopened.delete(id);
+        closedTables.push({ id, due: early ? 0 : gross, debtsBefore, undo: () => {
+          take(rest, lend ? 0 : -x.paidNow);
+          take(refundMethod, x.refund);
+          revenue -= x.totalAmount;
+          if (x.pointsEarned) add(points, earner.customer_id, -Math.min(points.get(earner.customer_id)!, x.pointsEarned));
+        } });
         if (x.pointsEarned) add(points, earner.customer_id, x.pointsEarned);
         // Счёт стола складывается: оплачено − возвращено + в долг + абонементом = к оплате
         const sum = await pool.query(`SELECT total_due, debt_amount, membership_amount, (SELECT COALESCE(SUM(amount), 0) FROM payments WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL) AS paid FROM sessions WHERE id = $1`, [id]);
         const c = sum.rows[0];
         assert.equal(Number(c.paid) + Number(c.debt_amount) + Number(c.membership_amount), Number(c.total_due), `счёт стола ${id}: ${JSON.stringify(c)}`);
+      };
+    },
+    'отменить оплату стола': () => {
+      const c = r.pick(closedTables);
+      if (!c) return null;
+      return async () => {
+        // Долги, записанные при закрытии, и всё, что по ним успели вернуть
+        const lent = (await pool.query(`SELECT d.id, d.customer_id, d.amount - d.written_off AS n, COALESCE((SELECT json_agg(json_build_object('m', method, 'n', amount)) FROM payments WHERE debt_id = d.id AND voided_at IS NULL), '[]') AS back
+          FROM debts d WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL`, [c.id])).rows.filter((d) => !c.debtsBefore.has(d.id));
+        const cuts = (await pool.query(`SELECT l.debt_id, SUM(-l.amount) AS n FROM debt_ledger l WHERE l.debt_id = ANY($1::int[]) AND l.reason LIKE 'Пересчёт сессии%' AND l.id > $2 GROUP BY 1`, [[...c.debtsBefore.keys()], ledgerAt.get(c.id) ?? 0])).rows;
+        await t.admin.club.sessions.unpay({ id: c.id, reason: 'ошиблись' });
+        closedTables.splice(closedTables.indexOf(c), 1);
+        c.undo();
+        for (const d of lent) {
+          const paid = (d.back as Array<{ m: Method; n: number }>).reduce((s, b) => s + Number(b.n), 0);
+          add(debt, d.customer_id, paid - Number(d.n));
+          for (const b of d.back as Array<{ m: Method; n: number }>) take(b.m, -Number(b.n));
+        }
+        for (const x of cuts) add(debt, c.debtsBefore.get(x.debt_id)!.who, Number(x.n));
+        live.set(c.id, { paid: 0 });
+        if (c.due) reopened.set(c.id, c.due);
       };
     },
     'отмена стола': () => {
@@ -401,7 +444,8 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
       log.push(`${n} ${name} — отказ ${e.body.error}`);
     }
     // Время идёт: столы наиграли ещё
-    await pool.query(`UPDATE sessions SET started_at = started_at - make_interval(mins => $2) WHERE business_id = $1 AND status = 'active'`, [t.id, r.int(0, 25)]);
+    // Время идёт у всех, а на паузе — стоит: пауза сдвигается вместе с началом
+    await pool.query(`UPDATE sessions SET started_at = started_at - make_interval(mins => $2), paused_at = paused_at - make_interval(mins => $2) WHERE business_id = $1 AND status = 'active'`, [t.id, r.int(0, 25)]);
     await check(`шаг ${n}`);
     if (n % 25 === 24) {
       // Пересменка: столы закрыть, смену сдать, открыть новую

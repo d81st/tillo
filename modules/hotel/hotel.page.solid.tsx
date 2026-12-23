@@ -1,11 +1,12 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 import { cn } from '@/lib/utils';
-import { formatPhone, formatUZS } from '@/shared/format';
+import { formatPhone, formatTime, formatUZS, methodLabel } from '@/shared/format';
+import { refundText } from '@/core/payments/payments.choice';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { usePageRefresh } from '@/solid/shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction } from '@/solid/shared/ui';
-import type { Room, Stay } from './hotel.types';
+import { Badge, Button, EmptyState, ErrorState, Toolbar, cardItem, cardList, cardListCols, itemMain, itemSide, itemSub, itemTitle, sectionTitle, useAction, useConfirm, useToast } from '@/solid/shared/ui';
+import type { LeftStay, Room, Stay } from './hotel.types';
 import Chessboard from './components/Chessboard.solid';
 import { CancelStay, Checkout, GroupStay, Minibar, NewRoom, NewStay, Prepay, SeasonsSheet } from './components/sheets.solid';
 import { rpc } from '@/shared/rpc';
@@ -53,6 +54,23 @@ export default function HotelPage() {
   const act = (request: () => Promise<unknown>, success: string) => run(request, { success }).then(() => board.refresh());
   const b = () => board.data();
   const groups = createMemo(() => (b() ? arrivalGroups(b()!.rooms, b()!.today) : []));
+  const confirm = useConfirm();
+  const toast = useToast();
+  /** Ошиблись способом или суммой, забыли мини-бар: деньги назад, счёт снова ждёт оплаты */
+  const unpay = async (s: LeftStay) => {
+    const c = await confirm({
+      title: 'Отменить оплату выезда?',
+      message: `${s.guestName}, номер ${s.roomName}, ${formatUZS(s.total)}. Деньги вернутся гостю, а счёт снова будет ждать оплаты: поправьте мини-бар и примите её как надо.`,
+      confirmText: 'Отменить оплату',
+      danger: true,
+      reason: { label: 'Причина', required: true },
+    });
+    if (!c.ok) return;
+    const r = await run(() => rpc.hotel.stays.unpay({ id: s.id, reason: c.reason ?? '' }));
+    if (!r) return;
+    toast.success(`Оплата отменена, счёт ждёт оплаты. ${refundText(r.refunded)}`.trim());
+    void board.refresh();
+  };
   const refreshAnd = (close: () => void) => () => {
     close();
     void board.refresh();
@@ -100,6 +118,50 @@ export default function HotelPage() {
             </div>
           )}
         </For>
+      </Show>
+      {/* Уехали, а счёт открыт — выше номеров: пока не рассчитаны, смену не сдать */}
+      <Show when={(b()?.unpaid.length ?? 0) > 0}>
+        <div class={sectionTitle}>Выезд не оплачен</div>
+        <div class={cn(cardList, cardListCols, 'mb-4')}>
+          <For each={b()!.unpaid}>
+            {(s) => (
+              <article {...cardItem()} style={{ 'flex-direction': 'column', 'align-items': 'stretch' }}>
+                <div class="flex items-start gap-2">
+                  <div class={itemMain}>
+                    <div class={itemTitle}>{s.guestName || formatPhone(s.phone) || 'Гость'}</div>
+                    <div class={itemSub}>
+                      номер {s.roomName} · {s.checkout.nights} ноч.{s.extras > 0 ? ` · мини-бар ${formatUZS(s.extras)}` : ''}
+                      {s.prepaid > 0 ? ` · предоплата ${formatUZS(s.prepaid)}` : ''}
+                    </div>
+                  </div>
+                  <b class="tabular-nums">{s.checkout.refund > 0 ? `вернуть ${formatUZS(s.checkout.refund)}` : formatUZS(s.checkout.due)}</b>
+                </div>
+                <div class="flex flex-wrap gap-1.5 [&_[data-slot=button]]:flex-[1_1_0]">
+                  <Show when={can('hotel.pay')}>
+                    <Button size="sm" tone="primary" icon="cash" disabled={pending()} onClick={() => setCheckoutStay(s)}>
+                      Оплата
+                    </Button>
+                  </Show>
+                  <Show when={hasModule('bar') && can('hotel.manage')}>
+                    <Button size="sm" icon="cup" disabled={pending()} onClick={() => setChargeStay(s)}>
+                      Мини-бар
+                    </Button>
+                  </Show>
+                  <Show when={s.roomFree && can('hotel.manage')}>
+                    <Button size="sm" disabled={pending()} onClick={() => void act(() => rpc.hotel.stays.returnToRoom({ id: s.id }), 'Гость снова в номере')}>
+                      Ещё не уехал
+                    </Button>
+                  </Show>
+                  <Show when={can('hotel.void')}>
+                    <Button size="sm" tone="ghost" disabled={pending()} onClick={() => setCancelStay(s)}>
+                      Списать счёт
+                    </Button>
+                  </Show>
+                </div>
+              </article>
+            )}
+          </For>
+        </div>
       </Show>
       <Show when={board.error()}>
         <ErrorState message={board.error()} onRetry={board.refresh} />
@@ -201,6 +263,32 @@ export default function HotelPage() {
                 </article>
               );
             }}
+          </For>
+        </div>
+      </Show>
+      <Show when={(b()?.left.length ?? 0) > 0 && (can('hotel.pay') || can('hotel.void'))}>
+        <div class={cn(sectionTitle, 'mt-4')}>Выехали за смену</div>
+        <div class={cardList}>
+          <For each={b()!.left}>
+            {(s) => (
+              <div {...cardItem()}>
+                <div class={itemMain}>
+                  <div class={itemTitle}>{s.guestName}</div>
+                  <div class={itemSub}>
+                    номер {s.roomName} · {formatTime(s.at)}
+                  </div>
+                </div>
+                <div class={itemSide}>
+                  <b class="tabular-nums">{formatUZS(s.total)}</b>
+                  <Badge>{methodLabel(s.method)}</Badge>
+                </div>
+                <Show when={can('hotel.void')}>
+                  <Button size="sm" tone="ghost" icon="undo" disabled={pending()} onClick={() => void unpay(s)}>
+                    Отменить оплату
+                  </Button>
+                </Show>
+              </div>
+            )}
           </For>
         </div>
       </Show>

@@ -14,7 +14,8 @@ export interface Stay {
   departsOn: string;
   nightlyRate: number;
   weekendRate: number | null;
-  status: 'booked' | 'in_house';
+  /** unpaid — уехал, а оплату выезда отменили: счёт ждёт оплаты, номер уже не его */
+  status: 'booked' | 'in_house' | 'unpaid';
   note: string;
   nights: number;
   weekendNights: number;
@@ -46,12 +47,31 @@ export interface Room {
   stays: Stay[];
 }
 
+/** Уехал, а счёт не оплачен: оплату выезда отменили */
+interface UnpaidStay extends Stay {
+  roomName: string;
+  /** Номер ещё не отдали другим — гостя можно вернуть в него (выселили по ошибке) */
+  roomFree: boolean;
+}
+
+/** Выехал в этой смене: пока её не сдали, оплату можно отменить */
+export interface LeftStay {
+  id: number;
+  guestName: string;
+  roomName: string;
+  total: number;
+  method: string | null;
+  at: Date;
+}
+
 export interface Board {
   today: string;
   arrivals: number;
   inHouse: number;
   departures: number;
   rooms: Room[];
+  unpaid: UnpaidStay[];
+  left: LeftStay[];
 }
 
 /** Сезон: своя цена ночи на свои даты (цена уже созданной брони не меняется) */

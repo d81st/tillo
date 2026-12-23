@@ -11,5 +11,7 @@ export const HOTEL_MODULE = defineModule({
   permissions: [
     { key: 'hotel.manage', roles: ['admin', 'operator'] },
     { key: 'hotel.pay', roles: ['admin', 'operator'] },
+    // Отменить оплату выезда: деньги назад, счёт снова ждёт оплаты
+    { key: 'hotel.void', roles: ['admin'] },
   ],
 });

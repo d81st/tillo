@@ -54,6 +54,8 @@ export const seasonSchema = z.object({
 const id = z.number().int().positive();
 
 export const stayIdSchema = z.object({ id });
+/** Отмена оплаты: причина обязательна — деньги уходят из кассы */
+export const unpayStaySchema = z.object({ id, reason: z.string().trim().min(2, 'Укажите причину').max(200) });
 export const roomIdSchema = z.object({ id });
 export const seasonIdSchema = z.object({ id });
 export const checkoutInputSchema = checkoutSchema.extend({ id });

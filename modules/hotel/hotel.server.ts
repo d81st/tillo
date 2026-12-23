@@ -13,8 +13,9 @@ import {
   seasonIdSchema,
   seasonSchema,
   stayIdSchema,
+  unpayStaySchema,
 } from './hotel.schema.js';
-import { addCharge, cancelStay, checkInGroup, checkInOne, checkout, createGroup, createRoom, createStay, hotelBoard, listCharges, markRoomClean, prepay, removeCharge } from './hotel.service.js';
+import { addCharge, cancelStay, checkInGroup, checkInOne, checkout, createGroup, createRoom, createStay, hotelBoard, listCharges, markRoomClean, prepay, removeCharge, returnToRoom, unpayStay } from './hotel.service.js';
 import { hideSeason, listSeasons, saveSeason } from './hotel.nights.js';
 
 /**
@@ -68,6 +69,10 @@ export const hotelFns = {
       .meta({ invalid: 'Выберите способ оплаты' })
       .input(checkoutInputSchema)
       .handler(({ input: { id, ...b }, context }) => checkout(id, b, context.user)),
+    /** Отменить оплату выезда: деньги, баллы и склад — обратно, счёт снова ждёт оплаты. Пока смена не сдана */
+    unpay: hotel.meta({ perms: ['hotel.void'] }).input(unpayStaySchema).handler(({ input, context }) => unpayStay(input.id, input.reason, context.user)),
+    /** Выселили по ошибке: вернуть гостя в его номер, если туда ещё никого не заселили */
+    returnToRoom: manage.input(stayIdSchema).handler(({ input, context }) => returnToRoom(input.id, context.user.id)),
     /** Принять предоплату за проживание */
     prepay: payDesk.input(prepayInputSchema).handler(({ input: { id, ...b }, context }) => prepay(id, b, context.user)),
     /** Отмена: предоплату возвращают (наличными или на карту) или оставляют — решает сотрудник, «потерять» нельзя */

@@ -7,3 +7,4 @@ export { periodCond, periodParams, type CoreNumbers, type ReportFilter } from '.
 /** Договор частей отчёта: модули отраслей приносят свои цифры и срезы (подключение — src/modules.ts) */
 export { registerReportPart, reportParts } from './reports.parts.js';
 export type { ReportPart } from './reports.parts.js';
+export { forgetHeaderMoney } from './reports.header-money.js';

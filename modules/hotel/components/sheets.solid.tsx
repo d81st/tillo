@@ -326,7 +326,7 @@ export function Checkout(props: { stay: Stay; onClose: () => void; onDone: () =>
         <LoyaltyBlock customerId={stay.customerId ?? null} base={c.due} paidMoney={due() + stay.prepaid} value={loyalty()} onChange={setLoyalty} />
       </Show>
       <Show when={early}>
-        <div class="text-[13px] text-muted-foreground">Ночи считаются по сегодняшний день.</div>
+        <div class="text-[13px] text-muted-foreground">{stay.status === 'unpaid' ? 'Ночи считаются по день, когда гость уехал.' : 'Ночи считаются по сегодняшний день.'}</div>
       </Show>
     </Sheet>
   );
@@ -336,20 +336,25 @@ export function Checkout(props: { stay: Stay; onClose: () => void; onDone: () =>
 export function CancelStay(props: { stay: Stay; canRefund: boolean; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const stay = props.stay;
-  const cancel = (prepaid?: 'cash' | 'card' | 'keep') => run(() => rpc.hotel.stays.cancel({ id: stay.id, prepaid }), { success: 'Бронь отменена' }).then((r) => r && props.onDone());
+  // Уехал, оплату отменили и брать её не будут: недоволен, договорились
+  const gone = stay.status === 'unpaid';
+  const cancel = (prepaid?: 'cash' | 'card' | 'keep') => run(() => rpc.hotel.stays.cancel({ id: stay.id, prepaid }), { success: gone ? 'Счёт списан' : 'Бронь отменена' }).then((r) => r && props.onDone());
   return (
     <Sheet
-      title="Отменить бронь?"
+      title={gone ? 'Списать счёт уехавшего гостя?' : 'Отменить бронь?'}
       onClose={props.onClose}
       locked={pending()}
-      footer={stay.prepaid > 0 ? undefined : <SheetActions onCancel={props.onClose} cancelText="Не отменять" primaryText="Отменить бронь" tone="danger" onPrimary={() => void cancel()} loading={pending()} />}
+      footer={stay.prepaid > 0 ? undefined : <SheetActions onCancel={props.onClose} cancelText={gone ? 'Назад' : 'Не отменять'} primaryText={gone ? 'Списать счёт' : 'Отменить бронь'} tone="danger" onPrimary={() => void cancel()} loading={pending()} />}
     >
       <div class="text-[14px]">
         {stay.guestName || stay.phone || 'Гость'} · {formatDate(stay.arrivesOn)} — {formatDate(stay.departsOn)}
       </div>
+      <Show when={gone}>
+        <div class="text-[14px] text-muted-foreground">Денег за проживание не будет, в выручку оно не войдёт. Товары мини-бара, если их выпили, спишите на складе.</div>
+      </Show>
       <Show when={stay.prepaid > 0}>
         <div class="text-[14px] text-muted-foreground">
-          По брони внесена предоплата <b class="text-foreground tabular-nums">{formatUZS(stay.prepaid)}</b>. Что с ней сделать?
+          {gone ? 'По счёту' : 'По брони'} внесена предоплата <b class="text-foreground tabular-nums">{formatUZS(stay.prepaid)}</b>. Что с ней сделать?
         </div>
         <div class="flex flex-col gap-2">
           <Show when={props.canRefund}>

@@ -391,6 +391,114 @@ export default function moneyTests() {
     assert.deepEqual((await t.owner.products.list()).map((p) => [p.name, p.stockQty]).sort(), [['Кола', 500], ['Лагман', 0]]);
   });
 
+  test(888, 'деньги: оплату стола отменили — сессия на паузе с той же минуты, предоплата на месте; стол заняли — на соседнем', async () => {
+    const { t } = await club();
+    await t.owner.loyalty.saveSettings({ on: true, earnPct: 5, maxRedeemPct: 50 });
+    const [p, g] = [await cola(t), await guest(t)];
+    const [one, two] = [(await t.owner.club.stations.save({ name: 'А', zone: 'Зал', hourlyRate: 60_000 })).id, (await t.owner.club.stations.save({ name: 'Б', zone: 'Зал', hourlyRate: 60_000 })).id];
+    const { id } = await t.a.club.sessions.start({ stationId: one, mode: 'time', minutes: 60, customerId: g, prepay: { payments: [{ method: 'cash', amount: 20_000 }], debt: { customerId: g } } });
+    await t.a.sales.create({ items: [{ productId: p, qty: 3 }], ref: { type: 'session', id } });
+    const state = async () => ({ ...(await till(t)), points: (await t.owner.loyalty.customer({ id: g })).balance, debt: (await t.owner.debts.ledger({ id: g })).remaining, journal: await owes(g) });
+    const before = await state();
+    assert.deepEqual(before, { cash: 20_000, card: 0, revenue: 0, points: 0, debt: 40_000, journal: 40_000 });
+
+    // Скидка 50% съела часть долга, взятого при старте, — отмена возвращает и его
+    const paid = await t.admin.club.sessions.close({ id, payRest: 'card', discount: { percent: 50, reason: 'день рождения' } });
+    assert.deepEqual([paid.totalAmount, paid.paidNow, paid.refund], [45_000, 0, 0]);
+    assert.equal((await state()).debt, 25_000);
+    await assert.rejects(t.owner.club.sessions.unpay({ id, reason: 'проверка' }), rpcFails(403));
+    assert.equal(await fail(t.admin.club.sessions.unpay({ id, reason: '' })), '400 VALIDATION');
+    const back = await t.admin.club.sessions.unpay({ id, reason: 'не тому скидка' });
+    assert.deepEqual([back.station, back.moved, back.refunded], ['А', false, { cash: 0, card: 0 }]);
+    assert.deepEqual(await state(), before);
+    assert.equal(await fail(t.admin.club.sessions.unpay({ id, reason: 'ещё раз' })), '409 NOT_PAID');
+    const s = await t.a.club.sessions.get({ id });
+    assert.ok(s.pausedAt, 'на паузе');
+
+    // Без скидки: 90 000 = 20 000 предоплаты + 40 000 в долг + 30 000 сейчас; половину долга за остаток вернули — вернётся и она
+    await t.a.club.sessions.close({ id, settlement: { payments: [{ method: 'cash', amount: 10_000 }], debt: { customerId: g } } });
+    await t.a.debts.pay({ id: g, amount: 50_000, method: 'card' });
+    assert.deepEqual([(await state()).cash, (await state()).card, (await state()).debt], [30_000, 50_000, 10_000]);
+    // За столом уже играют другие — сессия встаёт на соседний той же зоны
+    await t.a.club.sessions.start({ stationId: one, mode: 'unlimited' });
+    const moved = await t.admin.club.sessions.unpay({ id, reason: 'карта, а не наличные' });
+    assert.deepEqual([moved.station, moved.moved, moved.refunded], ['Б', true, { cash: 10_000, card: 10_000 }]);
+    // Долг, взятый при старте, остаётся возвращённым: 40 000 из 50 000 были за него
+    assert.deepEqual(await state(), { cash: 20_000, card: 40_000, revenue: 0, points: 0, debt: 0, journal: 0 });
+    await t.a.club.sessions.close({ id, payRest: 'card' });
+    assert.deepEqual([(await state()).cash, (await state()).card, (await state()).revenue], [20_000, 70_000, 90_000]);
+
+    // Оба стола заняты — сказано, что делать; ничего не изменилось
+    await t.a.club.sessions.start({ stationId: two, mode: 'unlimited' });
+    const full = await state();
+    assert.equal(await fail(t.admin.club.sessions.unpay({ id, reason: 'мест нет' })), '409 STATION_BUSY');
+    assert.deepEqual(await state(), full);
+  });
+
+  test(889, 'деньги: часы абонемента при отмене оплаты стола возвращаются, а шапка пересчитывается и без платежей', async () => {
+    const { t, play } = await club();
+    const g = await guest(t);
+    const plan = await t.owner.club.memberships.savePlan({ name: '5 часов', minutes: 300, price: 200_000 });
+    const m = await t.a.club.memberships.sell({ planId: plan.id, customer: { customerId: g }, payRest: 'cash' });
+    const left = async () => Number((await pool.query('SELECT minutes_left FROM customer_memberships WHERE id = $1', [m.id])).rows[0].minutes_left);
+    const id = await play();
+    await pool.query(`UPDATE sessions SET started_at = now() - interval '3570 seconds' WHERE id = $1`, [id]);
+    const x = await t.a.club.sessions.close({ id, membershipId: m.id, payRest: 'cash' });
+    assert.deepEqual([x.membershipAmount, x.paidNow], [60_000, 0]);
+    const head = async () => ((await t.owner.reports.summary()) as unknown as { shift: { revenue: number } }).shift.revenue;
+    assert.equal(await head(), 60_000);
+    await t.admin.club.sessions.unpay({ id, reason: 'не тот гость' });
+    assert.deepEqual([await left(), await head()], [300, 0]);
+  });
+
+  test(894, 'деньги: оплату выезда отменили — счёт ждёт оплаты, номер не тронут; смену без него не сдать; выселили по ошибке — вернули', async () => {
+    const t = await newBusiness(['bar', 'shifts', 'debts', 'hotel'], 'hotel');
+    await t.owner.loyalty.saveSettings({ on: true, earnPct: 5, maxRedeemPct: 50 });
+    const [p, g] = [await cola(t), await guest(t)];
+    await t.a.shifts.open({ cashStart: 0 });
+    const day = (n: number) => new Date(Date.now() + 5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
+    const roomId = (await t.owner.hotel.rooms.create({ name: '7', nightlyRate: 200_000 })).id;
+    const { id } = await t.a.hotel.stays.create({ roomId, guestName: 'Рустам', arrivesOn: day(-1), departsOn: day(2), checkIn: true });
+    await t.a.hotel.stays.addCharge({ id, productId: p, qty: 2 });
+    await t.a.hotel.stays.prepay({ id, method: 'cash', amount: 50_000 });
+    const state = async () => ({ ...(await till(t)), points: (await t.owner.loyalty.customer({ id: g })).balance, cola: (await t.owner.products.list())[0].stockQty });
+    const before = await state();
+    const out = () => t.a.hotel.stays.checkout({ id, method: 'cash', loyalty: { customerId: g, redeem: 0 } });
+    assert.equal((await out()).due, 170_000);
+    assert.deepEqual(await state(), { cash: 220_000, card: 0, revenue: 220_000, points: 11_000, cola: 498 });
+    assert.deepEqual((await t.a.hotel.board()).left.map((l) => [l.id, l.roomName, l.total, l.method]), [[id, '7', 220_000, 'cash']]);
+
+    assert.equal(await fail(t.admin.hotel.stays.unpay({ id, reason: '' })), '400 VALIDATION');
+    assert.deepEqual((await t.admin.hotel.stays.unpay({ id, reason: 'карта' })).refunded, { cash: 170_000, card: 0 });
+    assert.deepEqual(await state(), before);
+    // В номер уже заселили других — счёт прежнего гостя это не держит
+    await t.a.hotel.rooms.clean({ id: roomId });
+    const next = await t.a.hotel.stays.create({ roomId, guestName: 'Новый', arrivesOn: day(0), departsOn: day(1), checkIn: true });
+    const b = await t.a.hotel.board();
+    assert.deepEqual([b.unpaid.map((u) => [u.id, u.roomFree, u.checkout.due]), b.left, b.rooms[0].stays.map((x) => x.id)], [[[id, false, 170_000]], [], [next.id]]);
+    assert.equal(await fail(t.admin.hotel.stays.returnToRoom({ id })), '409 ROOM_BUSY');
+    const count = (await t.owner.products.list()).map((x) => ({ productId: x.id, actual: x.stockQty }));
+    assert.equal(await fail(t.a.shifts.close({ cashActual: 50_000, barCount: count })), '409 UNPAID_STAYS');
+    // Забыли колу — дописали и приняли картой; номер новых гостей не трогается
+    await t.a.hotel.stays.addCharge({ id, productId: p, qty: 1 });
+    await t.a.hotel.stays.checkout({ id, method: 'card', loyalty: { customerId: g, redeem: 0 } });
+    assert.deepEqual(await state(), { cash: 50_000, card: 180_000, revenue: 230_000, points: 11_500, cola: 497 });
+    assert.equal((await t.a.hotel.board()).rooms[0].status, 'occupied');
+
+    // Вторых выселили по ошибке: отменили и вернули в номер
+    await t.a.hotel.stays.checkout({ id: next.id, method: 'cash' });
+    await t.admin.hotel.stays.unpay({ id: next.id, reason: 'не уехали' });
+    await t.a.hotel.stays.returnToRoom({ id: next.id });
+    const room = (await t.a.hotel.board()).rooms[0];
+    assert.deepEqual([room.status, room.stays.map((x) => [x.id, x.status, x.departsOn])], ['occupied', [[next.id, 'in_house', day(1)]]]);
+
+    // По счёту вернули товар — целиком уже не отменить
+    const saleId = (await pool.query('SELECT sale_id FROM hotel_stays WHERE id = $1', [id])).rows[0].sale_id;
+    const info = await t.a.sales.returnInfo({ id: saleId });
+    await t.a.sales.createReturn({ id: saleId, items: [{ saleItemId: info.items[0].id, qty: 1, restock: true }], method: 'cash', reason: 'не пил' });
+    assert.equal(await fail(t.admin.hotel.stays.unpay({ id, reason: 'поздно' })), '409 HAS_RETURNS');
+  });
+
   // Короткие случайные вечера: каждый прогон — новые. Не сошлось — SEED в тексте ошибки; подольше — npm run evening
   const seed = Date.now() % 1_000_000;
   test(872, 'деньги: случайный вечер клуба', async () => void (await evening(seed, 27)));

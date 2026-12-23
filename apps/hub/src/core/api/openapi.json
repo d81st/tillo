@@ -16387,6 +16387,100 @@
     }
    }
   },
+  "/club/sessions/unpay": {
+   "post": {
+    "tags": [
+     "club"
+    ],
+    "operationId": "club.sessions.unpay",
+    "summary": "Отменить оплату закрытой сессии: деньги, долг, баллы и часы — обратно, сессия снова открыта на паузе. Пока смена не сдана",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Точки. Нужно любое из прав: session.void.",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+         },
+         "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+         }
+        },
+        "required": [
+         "id",
+         "reason"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "id": {
+           "type": "number"
+          },
+          "station": {
+           "type": "string"
+          },
+          "moved": {
+           "type": "boolean"
+          },
+          "refunded": {
+           "type": "object",
+           "properties": {
+            "cash": {
+             "type": "number"
+            },
+            "card": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "cash",
+            "card"
+           ]
+          }
+         },
+         "required": [
+          "id",
+          "station",
+          "moved",
+          "refunded"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/club/sessions/history": {
    "post": {
     "tags": [
@@ -19612,6 +19706,156 @@
           "refund",
           "pointsUsed",
           "pointsEarned",
+          "ok"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/hotel/stays/unpay": {
+   "post": {
+    "tags": [
+     "hotel"
+    ],
+    "operationId": "hotel.stays.unpay",
+    "summary": "Отменить оплату выезда: деньги, баллы и склад — обратно, счёт снова ждёт оплаты. Пока смена не сдана",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Гостиница. Нужно любое из прав: hotel.void.",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+         },
+         "reason": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 200
+         }
+        },
+        "required": [
+         "id",
+         "reason"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          },
+          "refunded": {
+           "type": "object",
+           "properties": {
+            "cash": {
+             "type": "number"
+            },
+            "card": {
+             "type": "number"
+            }
+           },
+           "required": [
+            "cash",
+            "card"
+           ]
+          }
+         },
+         "required": [
+          "ok",
+          "refunded"
+         ]
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/hotel/stays/returnToRoom": {
+   "post": {
+    "tags": [
+     "hotel"
+    ],
+    "operationId": "hotel.stays.returnToRoom",
+    "summary": "Выселили по ошибке: вернуть гостя в его номер, если туда ещё никого не заселили",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Гостиница. Нужно любое из прав: hotel.manage.",
+    "parameters": [
+     {
+      "$ref": "#/components/parameters/IdempotencyKey"
+     }
+    ],
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "id": {
+          "type": "integer",
+          "exclusiveMinimum": 0
+         }
+        },
+        "required": [
+         "id"
+        ]
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "object",
+         "properties": {
+          "ok": {
+           "type": "boolean"
+          }
+         },
+         "required": [
           "ok"
          ]
         }
@@ -26401,6 +26645,18 @@
       "items": {
        "$ref": "#/components/schemas/Room"
       }
+     },
+     "unpaid": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/UnpaidStay"
+      }
+     },
+     "left": {
+      "type": "array",
+      "items": {
+       "$ref": "#/components/schemas/LeftStay"
+      }
      }
     },
     "required": [
@@ -26408,7 +26664,9 @@
      "arrivals",
      "inHouse",
      "departures",
-     "rooms"
+     "rooms",
+     "unpaid",
+     "left"
     ]
    },
    "Booking": {
@@ -28833,6 +29091,45 @@
      "tableName",
      "label",
      "waiterName"
+    ]
+   },
+   "LeftStay": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "number"
+     },
+     "guestName": {
+      "type": "string"
+     },
+     "roomName": {
+      "type": "string"
+     },
+     "total": {
+      "type": "number"
+     },
+     "method": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "at": {
+      "type": "string",
+      "format": "date-time"
+     }
+    },
+    "required": [
+     "id",
+     "guestName",
+     "roomName",
+     "total",
+     "method",
+     "at"
     ]
    },
    "LessonSheet": {
@@ -32973,8 +33270,10 @@
      "status": {
       "enum": [
        "booked",
-       "in_house"
-      ]
+       "in_house",
+       "unpaid"
+      ],
+      "description": "unpaid — уехал, а оплату выезда отменили: счёт ждёт оплаты, номер уже не его"
      },
      "note": {
       "type": "string"
@@ -33735,6 +34034,134 @@
      "amount",
      "method",
      "kind"
+    ]
+   },
+   "UnpaidStay": {
+    "type": "object",
+    "properties": {
+     "roomName": {
+      "type": "string"
+     },
+     "roomFree": {
+      "type": "boolean",
+      "description": "Номер ещё не отдали другим — гостя можно вернуть в него (выселили по ошибке)"
+     },
+     "id": {
+      "type": "number"
+     },
+     "guestName": {
+      "type": "string"
+     },
+     "customerId": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "number"
+       }
+      ],
+      "description": "Гость из справочника — для бонусов"
+     },
+     "phone": {
+      "type": "string"
+     },
+     "passport": {
+      "type": "string"
+     },
+     "arrivesOn": {
+      "type": "string"
+     },
+     "departsOn": {
+      "type": "string"
+     },
+     "nightlyRate": {
+      "type": "number"
+     },
+     "weekendRate": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "number"
+       }
+      ]
+     },
+     "status": {
+      "enum": [
+       "booked",
+       "in_house",
+       "unpaid"
+      ],
+      "description": "unpaid — уехал, а оплату выезда отменили: счёт ждёт оплаты, номер уже не его"
+     },
+     "note": {
+      "type": "string"
+     },
+     "nights": {
+      "type": "number"
+     },
+     "weekendNights": {
+      "type": "number"
+     },
+     "amount": {
+      "type": "number"
+     },
+     "extras": {
+      "type": "number"
+     },
+     "prepaid": {
+      "type": "number"
+     },
+     "due": {
+      "type": "number"
+     },
+     "checkout": {
+      "type": "object",
+      "properties": {
+       "nights": {
+        "type": "number"
+       },
+       "amount": {
+        "type": "number"
+       },
+       "due": {
+        "type": "number"
+       },
+       "refund": {
+        "type": "number"
+       }
+      },
+      "required": [
+       "nights",
+       "amount",
+       "due",
+       "refund"
+      ],
+      "description": "Счёт при выезде сегодня: ночи по сегодняшнюю дату, к оплате или к возврату предоплаты"
+     }
+    },
+    "required": [
+     "roomName",
+     "roomFree",
+     "id",
+     "guestName",
+     "phone",
+     "passport",
+     "arrivesOn",
+     "departsOn",
+     "nightlyRate",
+     "weekendRate",
+     "status",
+     "note",
+     "nights",
+     "weekendNights",
+     "amount",
+     "extras",
+     "prepaid",
+     "due",
+     "checkout"
     ]
    },
    "Valuation": {

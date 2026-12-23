@@ -148,13 +148,14 @@ export async function adjustPoints(db: Db, a: { customerId: number; delta: numbe
   return balance + a.delta;
 }
 
-/** Оплату визита отменили: всё, что по нему начислено и списано, — обратно. Оплатят и отменят снова — считается только остаток */
-export async function undoVisitLoyalty(db: Db, visitId: number, userId: number): Promise<void> {
-  const { rows } = await db.query<{ customer_id: number; delta: string }>('SELECT customer_id, SUM(delta)::bigint AS delta FROM loyalty_entries WHERE visit_id = $1 GROUP BY customer_id', [visitId]);
+/** Оплату визита или стола отменили: всё, что за него начислено и списано, — обратно. Оплатят и отменят снова — считается только остаток */
+export async function undoLoyalty(db: Db, ref: { visitId: number } | { sessionId: number }, userId: number): Promise<void> {
+  const [column, id, what] = 'visitId' in ref ? ['visit_id', ref.visitId, 'визита'] : ['session_id', ref.sessionId, 'сессии'];
+  const { rows } = await db.query<{ customer_id: number; delta: string }>(`SELECT customer_id, SUM(delta)::bigint AS delta FROM loyalty_entries WHERE ${column} = $1 GROUP BY customer_id`, [id]);
   for (const r of rows) {
     const back = -num(r.delta);
     const delta = back < 0 ? -Math.min(-back, await loyaltyBalance(db, r.customer_id, true)) : back;
-    if (delta) await move(db, r.customer_id, delta, 'adjust', `Оплата визита #${visitId} отменена`, { visitId }, userId);
+    if (delta) await move(db, r.customer_id, delta, 'adjust', `Оплата ${what} #${id} отменена`, ref, userId);
   }
 }
 

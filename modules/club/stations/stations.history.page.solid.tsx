@@ -6,10 +6,11 @@ import { useAuth } from '@/solid/shared/auth';
 import DataTable, { type Column } from '@/solid/shared/DataTable.solid';
 import DatePicker from '@/solid/shared/DatePicker.solid';
 import { createDebounced, createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
-import { useLocation } from '@/solid/shared/router';
-import { usePageRefresh } from '@/solid/shared/summary';
+import { useLocation, useNavigate } from '@/solid/shared/router';
+import { refundText } from '@/core/payments/payments.choice';
+import { usePageRefresh, useSummary } from '@/solid/shared/summary';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions } from '@/solid/shared/ui';
+import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions, useAction, useConfirm, useToast } from '@/solid/shared/ui';
 import type { SessionRow } from '../sessions/sessions.types';
 import { rpc } from '@/shared/rpc';
 import { stationsList } from './stations.data';
@@ -94,7 +95,7 @@ function SessionDetails(props: { r: SessionRow }) {
  * все показанные строки, и они остаются теми же (раскрытая строка не сворачивается).
  */
 export default function HistoryPage() {
-  const { can } = useAuth();
+  const { can, watches } = useAuth();
   const full = () => can('reports.view');
   const desktop = createMediaQuery('(min-width: 1024px)');
   const location = useLocation();
@@ -131,6 +132,35 @@ export default function HistoryPage() {
   const data = createLiveQuery({ source, fetch: (s) => rpc.club.sessions.history(s), topics: ['sessions'] });
   usePageRefresh(data.refresh);
   const rows = () => data.data()?.rows ?? [];
+  // Ошиблись суммой, способом или столом: пока смена открыта, администратор возвращает сессию к оплате
+  const summary = useSummary();
+  const navigate = useNavigate();
+  const confirm = useConfirm();
+  const toast = useToast();
+  const { run, pending } = useAction();
+  const canUnpay = (r: SessionRow) => r.status === 'closed' && can('session.void') && !watches() && r.shiftId !== null && r.shiftId === summary()?.shift?.id;
+  const unpay = async (r: SessionRow) => {
+    const c = await confirm({
+      title: 'Отменить оплату сессии?',
+      message: `«${r.stationName}», ${formatUZS(r.totalDue)}. Деньги вернутся клиенту, а сессия снова откроется на паузе — счёт останется тем же. Закройте её как надо, продолжите или отмените.`,
+      confirmText: 'Отменить оплату',
+      danger: true,
+      reason: { label: 'Причина', required: true },
+    });
+    if (!c.ok) return;
+    const x = await run(() => rpc.club.sessions.unpay({ id: r.id, reason: c.reason ?? '' }));
+    if (!x) return;
+    setDetail(null);
+    toast.success(`Оплата отменена. ${refundText(x.refunded)} ${x.moved ? `За «${r.stationName}» уже играют — сессия на паузе на «${x.station}».` : `Сессия на паузе на «${x.station}».`}`.replace('  ', ' '));
+    navigate('/stations');
+  };
+  const UnpayButton = (p: { r: SessionRow }) => (
+    <Show when={canUnpay(p.r)}>
+      <Button tone="danger" size="sm" icon="undo" disabled={pending()} onClick={() => void unpay(p.r)}>
+        Отменить оплату
+      </Button>
+    </Show>
+  );
   const total = () => data.data()?.total ?? 0;
   const activeFilters = () => [stationId(), method(), status() !== 'all' ? status() : ''].filter(Boolean).length;
 
@@ -285,6 +315,7 @@ export default function HistoryPage() {
                           Все сессии клиента
                         </Button>
                       </Show>
+                      <UnpayButton r={r} />
                     </div>
                   </div>
                 )}
@@ -373,6 +404,7 @@ export default function HistoryPage() {
         {(d) => (
           <Sheet title={`${d().stationName} · сессия #${d().id}`} onClose={() => setDetail(null)}>
             <SessionDetails r={d()} />
+            <UnpayButton r={d()} />
           </Sheet>
         )}
       </Show>

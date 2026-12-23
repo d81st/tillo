@@ -214,7 +214,9 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
     const day = (n: number) => new Date(Date.now() + 5 * 3_600_000 + n * 86_400_000).toISOString().slice(0, 10);
     const rooms: number[] = [];
     for (let i = 0; i < 5; i++) rooms.push((await t.owner.hotel.rooms.create({ name: `${i + 1}`, nightlyRate: r.pick([150_000, 233_333]), weekendRate: 300_000 })).id);
-    const stays = new Map<number, { prepaid: number; goods: Array<{ id: number; price: number; qty: number }>; inside: boolean }>();
+    const stays = new Map<number, { prepaid: number; goods: Array<{ id: number; price: number; qty: number }>; inside: boolean; /** Оплату отменили: прошлый счёт — новый обязан отличаться только мини-баром */ was?: { bill: number; goods: number } }>();
+    const gone: Array<{ id: number; saleId: number; undo: () => void }> = [];
+    const worth = (s: { goods: Array<{ price: number; qty: number }> }) => s.goods.reduce((x, g) => x + g.price * g.qty, 0);
     own.заезд = async () => {
       const inside = r.chance(0.7);
       const from = inside ? -r.int(0, 3) : r.int(1, 5);
@@ -250,8 +252,27 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
       assert.equal(x.pointsEarned, Math.floor((bill * 5) / 100));
       revenue += bill;
       for (const g of s.goods) add(stock, g.id, -g.qty);
+      if (s.was) assert.equal(bill - worth(s), s.was.bill - s.was.goods, `проживание ${id}: после отмены оплаты ночи посчитаны иначе`);
       stays.delete(id);
-      checks.push(await saleOf(id, 'hotel_stays'));
+      const saleId = await saleOf(id, 'hotel_stays');
+      checks.push(saleId);
+      gone.push({ id, saleId, undo: () => {
+        take(method, x.refund - x.due);
+        add(points, who, -Math.min(points.get(who)!, x.pointsEarned));
+        revenue -= bill;
+        for (const g of s.goods) add(stock, g.id, g.qty);
+        stays.set(id, { ...s, was: { bill, goods: worth(s) } });
+      } });
+    };
+    own['отменить оплату'] = async () => {
+      const g = r.pick(gone);
+      if (!g) return false;
+      await t.admin.hotel.stays.unpay({ id: g.id, reason: 'ошиблись' });
+      gone.splice(gone.indexOf(g), 1);
+      checks.splice(checks.indexOf(g.saleId), 1);
+      g.undo();
+      // Выселили по ошибке — вернуть в номер; уже занят — останется неоплаченным счётом
+      if (r.chance(0.4)) await t.admin.hotel.stays.returnToRoom({ id: g.id });
     };
     own['отмена брони'] = async () => {
       const id = r.pick([...stays].filter(([, s]) => !s.inside).map(([k]) => k));

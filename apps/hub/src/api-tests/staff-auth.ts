@@ -206,4 +206,19 @@ export default function staffAuthTests() {
     assert.equal((await login('wrong')).status, 401);
     assert.deepEqual([(await row()).failed_logins, (await row()).locked_until], [1, null]);
   });
+
+  test(249, 'вход: двадцать человек в одну секунду — сервер не ждёт сам себя', async () => {
+    // Вход, обновление сессии и новый вход разом: каждый занимает системное соединение, а их пять
+    const t0 = Date.now();
+    const enter = () => authFn('login', { username: 'op', password: 'secret1' });
+    const first = await Promise.all(Array.from({ length: 20 }, enter));
+    assert.deepEqual([...new Set(first.map((r) => r.status))], [200]);
+    const cookies = first.map((r) => String(r.headers.get('set-cookie')).split(';')[0]);
+    const again = await Promise.all(cookies.map((cookie) => authFn('refresh', {}, { cookie })));
+    assert.deepEqual([...new Set(again.map((r) => r.status))], [200]);
+    // И сводка владельца по всем его бизнесам: каждая держит соединение своего и берёт второе
+    const all = await Promise.all(Array.from({ length: 20 }, () => rpc(owner).account.overview({})));
+    assert.equal(all.length, 20);
+    assert.ok(Date.now() - t0 < 10_000, `заняло ${Date.now() - t0} мс`);
+  });
 }

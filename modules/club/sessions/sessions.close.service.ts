@@ -1,10 +1,13 @@
 import { z } from 'zod';
-import { assertPerm, assertShiftNotClosed, audit, type AuthUser, can, changed, earnPoints, HttpError, methodLabel, num, payBack, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, setReason, settle, withTx } from '@hub/kit';
+import { assertPerm, assertShiftNotClosed, audit, type AuthUser, can, changed, type Db, earnPoints, forgetHeaderMoney, HttpError, methodLabel, num, payBack, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, setReason, settle, undoLoyalty, withTx } from '@hub/kit';
 import { calcBarTotal, calcEarlyCharge, calcMinutes, calcTimeCharge, calcTotalDue, discountFromPercent, sessionForgotten } from './sessions.billing.js';
 import { lockSessionDebts, sessionBarTotal, sessionPaid } from './sessions.service.js';
 import { lockActive } from './sessions.context.js';
 import { applyMembership } from '../memberships/index.js';
 import { closeSchema } from './sessions.close.schema.js';
+
+/** Причина в журнале долга: скидка при закрытии уменьшила долг, взятый при старте */
+const recountReason = (id: number) => `Пересчёт сессии #${id}: скидка после предоплаты`;
 
 export async function closeSession(id: number, b: z.infer<typeof closeSchema>, user: AuthUser) {
   const emergency = false;
@@ -121,7 +124,7 @@ export async function closeSession(id: number, b: z.infer<typeof closeSchema>, u
       let excess = -remaining;
       // Уменьшить можно только то, что клиент ещё должен: вернул долг деньгами — деньгами и отдаём
       if (debtTotal > 0) {
-        await setReason(client, `Пересчёт сессии #${id}: скидка после предоплаты`);
+        await setReason(client, recountReason(id));
         for (const d of debts) {
           const cut = Math.min(excess, Math.max(0, d.amount - d.writtenOff - d.paid));
           if (cut <= 0) continue;
@@ -276,4 +279,97 @@ export async function cancelSession(id: number, user: AuthUser, reason: string) 
     await audit(client, user.id, 'session.cancel', 'session', id, null, null, reason);
   });
   return ({ ok: true });
+}
+
+/** Долг, который уменьшили при закрытии (скидка после предоплаты в долг), — новой записью: старую вернуть нельзя */
+const REISSUED = 'Долг за сессию: оплату отменили';
+
+/** Стол, на который вернуть сессию: свой, а если за ним уже играют — свободный, сначала из той же зоны */
+async function freeStation(db: Db, stationId: number): Promise<{ id: number; name: string }> {
+  const { rows } = await db.query<{ id: number; name: string }>(
+    `SELECT st.id, st.name FROM stations st
+     WHERE (st.is_active OR st.id = $1) AND NOT EXISTS (SELECT 1 FROM sessions x WHERE x.station_id = st.id AND x.status = 'active')
+     ORDER BY st.id = $1 DESC, st.zone = (SELECT zone FROM stations WHERE id = $1) DESC, st.sort_order, st.id
+     LIMIT 1 FOR UPDATE`,
+    [stationId],
+  );
+  if (!rows[0]) throw new HttpError(409, 'Все столы заняты, а сессии нужен стол, чтобы закрыть её заново. Освободится любой — повторите', 'STATION_BUSY');
+  return rows[0];
+}
+
+/**
+ * Отменить оплату закрытой сессии (ошиблись суммой, способом или столом): деньги, долг, баллы и часы абонемента — обратно, а сессия
+ * снова открыта на паузе с той же минуты — счёт будет тот же. Дальше её закрывают как надо, продолжают или отменяют.
+ * Предоплата остаётся в кассе: её берут при старте, и открытой сессии она нужна. Только пока смена не сдана.
+ */
+export async function unpaySession(id: number, reason: string, user: AuthUser) {
+  const out = await withTx(async (client) => {
+    const { rows } = await client.query<{ status: string; shift_id: number | null; station_id: number; ended_at: Date; total_due: string | null; membership_id: number | null; membership_minutes: number }>(
+      'SELECT status, shift_id, station_id, ended_at, total_due, membership_id, membership_minutes FROM sessions WHERE id = $1 FOR UPDATE',
+      [id],
+    );
+    const s = rows[0];
+    if (!s) throw new HttpError(404, 'Сессия не найдена');
+    if (s.status !== 'closed') throw new HttpError(409, 'Сессия не закрыта — отменять нечего', 'NOT_PAID');
+    const late = 'Смена с этой оплатой уже сдана — её деньги не меняются. Деньги клиенту верните из кассы расходом с пояснением';
+    await assertShiftNotClosed(client, s.shift_id, late);
+    const station = await freeStation(client, s.station_id);
+    await setReason(client, `Оплата сессии #${id} отменена: ${reason}`);
+
+    // Долг, записанный при закрытии (время записи — конец сессии); взятый при старте остаётся вместе с предоплатой
+    const debts = await client.query<{ id: number }>(
+      `SELECT id FROM debts WHERE ref_type = 'session' AND ref_id = $1 AND voided_at IS NULL AND created_at >= $2 AND reason <> $3 ORDER BY id FOR UPDATE`,
+      [id, s.ended_at, REISSUED],
+    );
+    const debtIds = debts.rows.map((d) => d.id);
+    // Долг успели вернуть — вернутся и эти деньги. Минус — возврат клиенту при закрытии: его отменяем так же
+    const back = await client.query<{ id: number; amount: string; method: string; shift_id: number | null; debt_id: number | null }>(
+      `UPDATE payments SET voided_at = now()
+       WHERE voided_at IS NULL AND ((ref_type = 'session' AND ref_id = $1 AND kind <> 'prepaid') OR debt_id = ANY($2::int[]))
+       RETURNING id, amount, method, shift_id, debt_id`,
+      [id, debtIds],
+    );
+    for (const p of back.rows) {
+      await assertShiftNotClosed(client, p.shift_id, late);
+      if (p.debt_id) await queueDebtPaymentVoid(client, { paymentId: p.id, amount: num(p.amount), method: p.method, userId: user.id });
+      else await queueRefund(client, { ref: { type: 'session', id }, amount: num(p.amount), method: p.method, userId: user.id, title: `Оплата сессии #${id} отменена` });
+    }
+    await client.query('UPDATE debts SET voided_at = now() WHERE id = ANY($1::int[])', [debtIds]);
+    // Скидка при закрытии уменьшила долг, взятый при старте, — без неё клиент должен столько же, сколько брал
+    const cut = await client.query<{ customer_id: number; n: string }>(
+      `SELECT d.customer_id, SUM(-l.amount)::bigint AS n
+       FROM debt_ledger l JOIN debts d ON d.id = l.debt_id
+       WHERE d.ref_type = 'session' AND d.ref_id = $1
+         AND ((l.kind = 'correction' AND l.reason = $2) OR (l.kind = 'charge' AND d.reason = $3))
+       GROUP BY d.customer_id`,
+      [id, recountReason(id), REISSUED],
+    );
+    for (const c of cut.rows) {
+      if (num(c.n) <= 0) continue;
+      await client.query(
+        `INSERT INTO debts (customer_id, amount, reason, source, ref_type, ref_id, shift_id, created_by) VALUES ($1, $2, $3, 'session', 'session', $4, $5, $6)`,
+        [c.customer_id, c.n, REISSUED, id, s.shift_id, user.id],
+      );
+    }
+    if (s.membership_id) await client.query('UPDATE customer_memberships SET minutes_left = minutes_left + $2 WHERE id = $1', [s.membership_id, s.membership_minutes]);
+    await undoLoyalty(client, { sessionId: id }, user.id);
+    await client.query(`UPDATE sales SET payment_method = NULL WHERE ref_type = 'session' AND ref_id = $1 AND deleted_at IS NULL`, [id]);
+    changed('sales');
+    changed('debts');
+    // Пауза с минуты закрытия: время стоит, и счёт — тот же до сума
+    await client.query(
+      `UPDATE sessions SET status = 'active', station_id = $2, paused_at = ended_at, ended_at = NULL, minutes = NULL, amount = NULL, amount_final = NULL,
+              payment_method = NULL, closed_by = NULL, bar_amount = NULL, total_due = NULL, discount_amount = 0, discount_reason = '',
+              debt_amount = 0, early_finish = FALSE, membership_id = NULL, membership_minutes = 0, membership_amount = 0
+       WHERE id = $1`,
+      [id, station.id],
+    );
+    const sum = (m: 'cash' | 'card') => back.rows.filter((p) => (p.method === 'cash') === (m === 'cash')).reduce((x, p) => x + num(p.amount), 0);
+    const refunded = { cash: sum('cash'), card: sum('card') };
+    await audit(client, user.id, 'session.unpay', 'session', id, { total: num(s.total_due), stationId: s.station_id }, { ...refunded, stationId: station.id }, reason);
+    /** refunded — сколько вернуть клиенту (минус — взять с него: при закрытии ему возвращали); moved — его стол заняли, сессия на другом */
+    return { id, station: station.name, moved: station.id !== s.station_id, refunded };
+  });
+  forgetHeaderMoney(user.businessId);
+  return out;
 }

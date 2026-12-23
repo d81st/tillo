@@ -30,6 +30,14 @@ const EMPTY_DEBTS: HeaderMoney['debts'] = { total: 0, customers: 0, dueCount: 0,
 
 const cache = new Map<number, { key: string; money: HeaderMoney }>();
 
+/**
+ * Оплату отменили у дела, за которое сейчас не было платежей (предоплата, абонемент): по отметкам ниже этого не видно —
+ * цифры шапки пересчитать. Звать после транзакции.
+ */
+export function forgetHeaderMoney(businessId: number | null): void {
+  if (businessId !== null) cache.delete(businessId);
+}
+
 async function moneyStamp(): Promise<string> {
   const { rows } = await query<{ stamp: string }>(
     `SELECT CONCAT_WS('|',

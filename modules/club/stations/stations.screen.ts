@@ -143,6 +143,7 @@ export const stationsScreen: ScreenModule = {
       'station.bulk_create': 'Добавлено несколько точек',
       'session.move': 'Перенос сессии',
       'session.cancel': 'Отмена сессии',
+      'session.unpay': 'Оплата сессии отменена',
       'session.late_start': 'Старт с опозданием',
       'plan.update': 'План зала изменён',
       'session.amount_override': 'Изменение суммы сессии',

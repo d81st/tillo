@@ -95,3 +95,11 @@ export function paidText(total: number, debt: number, what = 'Оплата'): st
   if (debt >= total) return `Записано в долг ${formatUZS(debt)}`;
   return `Принято ${formatUZS(total - debt)}, в долг — ${formatUZS(debt)}`;
 }
+
+/** Оплату отменили: сколько отдать клиенту, а если при закрытии ему возвращали — сколько взять обратно */
+export function refundText(back: { cash: number; card: number }): string {
+  const side = (sign: 1 | -1) =>
+    [back.cash * sign > 0 ? `${formatUZS(Math.abs(back.cash))} наличными` : '', back.card * sign > 0 ? `${formatUZS(Math.abs(back.card))} на карту` : ''].filter(Boolean).join(' и ');
+  const [give, take] = [side(1), side(-1).replace('на карту', 'картой')];
+  return [give ? `Верните клиенту ${give}.` : '', take ? `Возьмите с клиента ${take}: при закрытии ему возвращали.` : ''].filter(Boolean).join(' ');
+}

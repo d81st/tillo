@@ -1,7 +1,7 @@
 import { fn, HttpError, isManager, MONEY_PERMS } from '@hub/kit';
 import { notOwner } from './sessions.context.js';
-import { cancelSessionSchema, closeSessionSchema } from './sessions.close.schema.js';
-import { cancelSession, closeSession } from './sessions.close.service.js';
+import { cancelSessionSchema, unpaySessionSchema, closeSessionSchema } from './sessions.close.schema.js';
+import { cancelSession, unpaySession, closeSession } from './sessions.close.service.js';
 import { historySchema } from './sessions.history.schema.js';
 import { sessionHistory } from './sessions.history.service.js';
 import { customerSchema, extendSchema, moveSchema, sessionIdSchema, unextendSchema } from './sessions.live.schema.js';
@@ -69,6 +69,11 @@ export const sessionsFns = {
     .meta({ preGuard: notOwner, perms: ['session.start', 'session.void'] })
     .input(cancelSessionSchema)
     .handler(({ input, context }) => cancelSession(input.id, context.user, input.reason.slice(0, 200))),
+  /** Отменить оплату закрытой сессии: деньги, долг, баллы и часы — обратно, сессия снова открыта на паузе. Пока смена не сдана */
+  unpay: sessions
+    .meta({ preGuard: notOwner, perms: ['session.void'] })
+    .input(unpaySessionSchema)
+    .handler(({ input, context }) => unpaySession(input.id, input.reason, context.user)),
   /** История: страница, поиск, фильтры; без права на отчёты — сегодня и свои смены */
   history: sessions
     .meta({ perms: [...MONEY_PERMS] })

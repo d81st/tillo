@@ -1,5 +1,5 @@
 import { z } from 'zod';
-import { assertPerm, assertShiftNotClosed, audit, type AuthUser, changed, config, type Db, earnPoints, HttpError, num, pool, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, resolveCustomer, restoreVisitStock, setReason, settle, undoVisitLoyalty, withTx } from '@hub/kit';
+import { assertPerm, assertShiftNotClosed, audit, type AuthUser, changed, config, type Db, earnPoints, HttpError, num, pool, queueDebtPaymentVoid, queueRefund, redeemPoints, requireOpenShift, resolveCustomer, restoreVisitStock, setReason, settle, undoLoyalty, withTx } from '@hub/kit';
 import { takeVisitMaterials } from './salon.materials.js';
 import { calcBarTotal, discountFromPercent } from '@modules/club/sessions/index.js';
 import { outsideSchedule } from './salon.slots.js';
@@ -326,7 +326,7 @@ export async function unpayVisit(id: number, reason: string, user: AuthUser) {
     await client.query(`UPDATE debts SET voided_at = now() WHERE id = ANY($1::int[])`, [debts.rows.map((d) => d.id)]);
     if (paid.salon_pass_id) await client.query('UPDATE customer_salon_passes SET visits_left = visits_left + 1 WHERE id = $1', [paid.salon_pass_id]);
     if (paid.gift_card_id) await client.query('UPDATE salon_gift_cards SET balance = balance + $2 WHERE id = $1', [paid.gift_card_id, paid.gift_amount]);
-    await undoVisitLoyalty(client, id, user.id);
+    await undoLoyalty(client, { visitId: id }, user.id);
     await restoreVisitStock(client, id, user.id);
     // Товары остаются в счёте визита неоплаченными
     await client.query(`UPDATE sales SET payment_method = NULL WHERE ref_type = 'visit' AND ref_id = $1 AND deleted_at IS NULL`, [id]);

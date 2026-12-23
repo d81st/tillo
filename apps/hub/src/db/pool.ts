@@ -73,11 +73,11 @@ class ContextPool extends pg.Pool {
     return checkout(ctx ?? NO_BUSINESS);
   }
 
-  /** Закрывает и системный пул: остановка сервера, скрипты, тесты */
+  /** Закрывает и остальные пулы: остановка сервера, скрипты, тесты */
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   end(...args: any[]): any {
     if (args.length) throw new Error('pool.end(callback) не поддерживается');
-    return Promise.all([(pg.Pool.prototype.end as () => Promise<void>).call(this), systemPool.end()]).then(() => undefined);
+    return Promise.all([(pg.Pool.prototype.end as () => Promise<void>).call(this), systemPool.end(), nestedPool.end()]).then(() => undefined);
   }
 }
 
@@ -104,7 +104,13 @@ export const pool = new ContextPool({ ...poolOptions, max: 8 });
 // Через него идёт проверка входа на каждом запросе: при открытии экрана — пачка запросов сразу
 const systemPool = new pg.Pool({ ...poolOptions, max: 5 });
 
-for (const p of [pool, systemPool]) {
+/**
+ * Бизнес внутри бизнеса: владелец смотрит сводку всех своих точек, держа соединение текущей. Из общего пула восемь таких
+ * владельцев ждали бы друг друга; здесь соединение берут последним и ничего больше не ждут
+ */
+const nestedPool = new pg.Pool({ ...poolOptions, max: 3 });
+
+for (const p of [pool, systemPool, nestedPool]) {
   p.on('error', (err) => {
     console.error('Unexpected PG pool error', err);
     void import('../core/alerts/index.js').then((a) => a.reportFailure('соединение с базой', err));
@@ -114,9 +120,9 @@ for (const p of [pool, systemPool]) {
 /** Какой клуб и режим сейчас выставлены на соединении — чтобы не повторять set_config */
 const prepared = new WeakMap<pg.PoolClient, string>();
 
-async function checkout(mode: DbMode): Promise<pg.PoolClient> {
+async function checkout(mode: DbMode, nested = false): Promise<pg.PoolClient> {
   const waitStart = performance.now();
-  const client = mode.bypass ? await systemPool.connect() : await (pg.Pool.prototype.connect as () => Promise<pg.PoolClient>).call(pool);
+  const client = mode.bypass ? await systemPool.connect() : nested ? await nestedPool.connect() : await (pg.Pool.prototype.connect as () => Promise<pg.PoolClient>).call(pool);
   recordPoolWait(performance.now() - waitStart);
   const key = `${mode.businessId ?? ''}|${mode.userId ?? ''}|${mode.bypass ? 'on' : 'off'}`;
   if (prepared.get(client) !== key) {
@@ -149,7 +155,8 @@ function borrowed(ctx: DbContext): pg.PoolClient {
 }
 
 async function runIn<T>(mode: DbMode, fn: () => Promise<T>): Promise<T> {
-  const client = await checkout(mode);
+  const outer = storage.getStore();
+  const client = await checkout(mode, !!outer?.client && !outer.released);
   const ctx: DbContext = { ...mode, client, released: false, tail: Promise.resolve() };
   try {
     return await storage.run(ctx, fn);
@@ -164,8 +171,14 @@ export function withBusinessContext<T>(businessId: number | null, fn: () => Prom
   return runIn({ businessId, userId, bypass: false }, fn);
 }
 
-/** Системный режим — только для входа, токенов и действий суперадмина */
+/**
+ * Системный режим — только для входа, токенов и действий суперадмина.
+ * Уже в нём — то же соединение, а не второе: иначе пять одновременных входов держат по одному, ждут по второму, и сервер встаёт для
+ * всех на 15 секунд — через этот пул проверяется каждый запрос (учебник, глава 68).
+ */
 export function asSystem<T>(fn: () => Promise<T>): Promise<T> {
+  const ctx = storage.getStore();
+  if (ctx?.bypass && ctx.client && !ctx.released) return fn();
   return runIn({ businessId: null, userId: null, bypass: true }, fn);
 }
 

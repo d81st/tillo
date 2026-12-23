@@ -38,4 +38,6 @@ const id = z.number().int().positive();
 export const closeSessionSchema = closeSchema.extend({ id });
 
 /** Отменить ошибочный старт: причина — в аудит (до 200 символов) */
+/** Отмена оплаты: причина обязательна — деньги уходят из кассы */
+export const unpaySessionSchema = z.object({ id, reason: z.string().trim().min(2, 'Укажите причину').max(200) });
 export const cancelSessionSchema = z.object({ id, reason: z.string().optional().default('') });

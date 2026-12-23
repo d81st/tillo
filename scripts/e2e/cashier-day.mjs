@@ -1,4 +1,4 @@
-// Сквозная проверка рабочего дня (учебник, глава 67) — кафе, салон, магазин и гостиница, настоящими нажатиями:
+// Сквозная проверка рабочего дня (учебник, глава 67) — кафе, салон, магазин, гостиница и клуб, настоящими нажатиями:
 // открыл смену → продал → часть записал в долг → долг вернули → возврат или отмена оплаты → сдал кассу с недостачей →
 // следующий кассир видит, сколько ему оставили → владелец видит недостачу и принимает смену.
 //   BASE=http://localhost:3100 node scripts/e2e/cashier-day.mjs       ONLY=Кафе — одна отрасль
@@ -92,6 +92,7 @@ const TRADES = {
   Салон: {
     modules: ['bar', 'shifts', 'debts', 'expenses', 'salon'],
     industry: 'salon',
+    noGoods: true,
     async setup(own, tills) {
       await fn('salon/services/save', { name: 'Стрижка', price: 50_000, durationMin: 30 }, own);
       await fn('users/create', { username: `${tills.tag}-m`, password: 'day-pass-1', fullName: 'Азиза', role: 'master', isMaster: true, commissionPct: 40 }, own);
@@ -153,8 +154,8 @@ const TRADES = {
       await fn('products/save', { name: 'Вода', price: 10_000, category: '', costPrice: 3_000, stockQty: 20, trackStock: true }, own);
     },
     noDebt: true,
-    // Ночь 300 000 и вода 10 000: предоплата 100 000 наличными, при выезде остаток 210 000 наличными
-    cash: 310_000,
+    // Ночь 300 000 и вода 10 000: предоплата 100 000 наличными. Остаток 210 000 пробили наличными, отменили, дописали воду и приняли картой
+    cash: 100_000,
     async day({ p, btn, sheet, go, toast, field }) {
       await go('/hotel');
       await btn('Заселить').first().click();
@@ -175,8 +176,54 @@ const TRADES = {
       await btn('Выезд').first().click();
       await btn('Наличными').click();
       await toast('Выезд оплачен');
-      await p.getByText('Рустам').first().waitFor({ state: 'detached' });
+      await btn('Отменить оплату').first().click();
+      await p.locator('[role=alertdialog] input').fill('Платит картой');
+      await btn('Отменить оплату').last().click();
+      await toast('Верните клиенту 210 000 сум наличными');
+      await p.getByText('Выезд не оплачен').waitFor();
+      await btn(/Мини-бар/).first().click();
+      await sheet().getByText('Вода').last().click();
+      await toast('Записано на номер');
+      await p.keyboard.press('Escape');
+      await btn('Оплата').first().click();
+      await btn('Картой').click();
+      await p.getByText('Выезд не оплачен').waitFor({ state: 'detached' });
+      await p.getByText('Выехали за смену').waitFor();
     },
+  },
+};
+
+TRADES.Клуб = {
+  modules: ['bar', 'shifts', 'debts', 'expenses', 'stations'],
+  industry: 'game_club',
+  async setup(own) {
+    for (const name of ['Стол 1', 'Стол 2']) await fn('club/stations/save', { name, zone: '', hourlyRate: 60_000 }, own);
+  },
+  noDebt: true,
+  noGoods: true,
+  // Час за 60 000 пробили наличными, оплату отменили и приняли картой — в кассе пусто
+  cash: 0,
+  async day({ p, btn, sheet, go }) {
+    await go('/stations');
+    await btn('Старт').first().click();
+    await sheet().getByText('По времени').click();
+    await btn('Начать').last().click();
+    await p.locator('[role=dialog]').waitFor({ state: 'detached' });
+    await btn('Закрыть').first().click();
+    await btn(/^Принять 60 000/).click();
+    await p.locator('[role=dialog]').waitFor({ state: 'detached' });
+  },
+  async after({ p, btn, sheet, go, toast }) {
+    await go('/history');
+    await p.locator('main tbody tr').first().click();
+    await btn('Отменить оплату').first().click();
+    await p.locator('[role=alertdialog] input').fill('Платит картой');
+    await btn('Отменить оплату').last().click();
+    await toast('Верните клиенту 60 000 сум наличными');
+    await btn('Закрыть').first().click();
+    await sheet().getByText('Карта', { exact: true }).last().click();
+    await btn(/^Принять 60 000/).click();
+    await p.locator('[role=dialog]').waitFor({ state: 'detached' });
   },
 };
 
@@ -235,8 +282,8 @@ const one = async ([name, trade], index) => {
     await next.btn('Сходится').click();
     await next.btn('Открыть смену').last().click();
     await next.closed('Прошлая смена оставила');
-    // Права на возврат у него нет — программа говорит, к кому идти (в салоне без товаров возвращать нечего)
-    if (name !== 'Салон') {
+    // Права на возврат у него нет — программа говорит, к кому идти (без товаров возвращать нечего)
+    if (!trade.noGoods) {
       await next.go('/bar');
       await next.btn(/^Возврат$/).first().click();
       await next.p.getByText('Возврат оформляет администратор').waitFor();
@@ -258,7 +305,7 @@ const one = async ([name, trade], index) => {
     console.log(`✗ ${name}, ${at.at(-1) ?? 'настройка'}: ${String(e.message).split('\n').slice(0, 4).join(' / ')}`);
   }
 };
-// Четыре бизнеса друг другу не мешают — идут вместе
+// Бизнесы друг другу не мешают — идут вместе
 await Promise.all(Object.entries(TRADES).map(one));
 await browser.close();
 process.exit(failed ? 1 : 0);

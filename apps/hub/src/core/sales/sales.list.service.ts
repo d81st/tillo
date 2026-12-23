@@ -6,13 +6,33 @@ import { config } from '../../config.js';
 import { todayInBusinessTz } from '../lib/clock.js';
 import { HttpError } from '../../middleware/errors.js';
 import { can } from '../../middleware/auth.js';
-import { withTx, num, setReason } from '../lib/db.js';
+import { type Db, withTx, num, setReason } from '../lib/db.js';
 import { restoreSaleStock } from '../products/index.js';
 import { audit } from '../lib/audit.js';
 import { assertShiftNotClosed } from '../lib/shift.js';
 import { saleHolder, saleLabelSql, saleOrigins } from './sales.holders.js';
+import { changed } from '../live/index.js';
 import type { AuthUser } from '../../middleware/auth.js';
 import { saleKeeper } from './sales.holders.js';
+
+/**
+ * Чек убран: товар — на склад (и продукты техкарт), оплата, долг и баллы — назад, в налоговую — отмена. Можно ли это сделать, решает
+ * вызывающий: касса (удаление чека) или модуль отрасли (отмена оплаты выезда). Возвращает, сколько денег вернуть клиенту.
+ */
+export async function annulSale(db: Db, id: number, userId: number, reason: string): Promise<{ cash: number; card: number }> {
+  await db.query('UPDATE sales SET deleted_at = now(), deleted_by = $1 WHERE id = $2', [userId, id]);
+  changed('sales');
+  await restoreSaleStock(db, id, userId);
+  await setReason(db, `Чек #${id} удалён${reason ? `: ${reason}` : ''}`);
+  const back = await db.query<{ method: string; amount: string }>('UPDATE payments SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL RETURNING method, amount', [id]);
+  await db.query('UPDATE debts SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
+  // Баллы по чеку: списанные — клиенту обратно, начисленные — снимаются
+  await reverseSaleLoyalty(db, id, userId);
+  // Чек не ушёл в кассу — не отправляем; ушёл — пробиваем отмену
+  await queueSaleRefund(db, { saleId: id, userId });
+  const cash = back.rows.filter((p) => p.method === 'cash').reduce((s, p) => s + num(p.amount), 0);
+  return { cash, card: back.rows.reduce((s, p) => s + num(p.amount), 0) - cash };
+}
 
 export async function deleteSale(id: number, user: AuthUser, reason: string) {
 
@@ -61,17 +81,8 @@ export async function deleteSale(id: number, user: AuthUser, reason: string) {
       throw new HttpError(400, `По этому чеку клиент уже вернул ${repaid.toLocaleString('ru-RU')} сум долга. Сначала отмените эту оплату в «Должниках» или оформите возврат товара`, 'DEBT_PAID');
     }
 
-    await client.query('UPDATE sales SET deleted_at = now(), deleted_by = $1 WHERE id = $2', [user.id, id]);
-    // Возврат на склад (товары и продукты техкарт), аннулирование оплаты и долга этой продажи
-    await restoreSaleStock(client, id, user.id);
-    await setReason(client, `Чек #${id} удалён${reason ? `: ${reason}` : ''}`);
-    await client.query('UPDATE payments SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
-    await client.query('UPDATE debts SET voided_at = now() WHERE sale_id = $1 AND voided_at IS NULL', [id]);
+    await annulSale(client, id, user.id, reason);
     for (const o of saleOrigins()) await o.deleted?.(client, id, reason);
-    // Баллы по чеку: списанные — клиенту обратно, начисленные — снимаются
-    await reverseSaleLoyalty(client, id, user.id);
-    // Чек не ушёл в кассу — не отправляем; ушёл — пробиваем отмену
-    await queueSaleRefund(client, { saleId: id, userId: user.id });
     await audit(client, user.id, 'sale.delete', 'sale', id, { total: num(s.total) }, null, reason);
   });
   return ({ ok: true });

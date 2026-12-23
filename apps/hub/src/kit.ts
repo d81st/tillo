@@ -29,7 +29,7 @@ export type { SocketAccept } from './http/sockets.js';
 export { assertPerm, can, isManager, MONEY_PERMS, seesShiftMoney, watches } from './middleware/auth.js';
 // Смена и время бизнеса; деньги смены считает ядро (их же берут «Отчёты» и сводка в шапке)
 export { assertShiftNotClosed, getOpenShift, requireOpenShift } from './core/lib/shift.js';
-export { shiftSummary } from './core/reports/index.js';
+export { forgetHeaderMoney, shiftSummary } from './core/reports/index.js';
 export type { Channel as CashChannel } from './core/reports/reports.filter.js';
 // Настройки бизнеса (чек-листы смены и т. п.) и товары (сумма строки продажи)
 export { getSettings } from './core/lib/settings.js';
@@ -45,11 +45,11 @@ export { queueDebtPaymentVoid, queueRefund } from './core/lib/fiscal.js';
 export { methodLabel, payBack, paymentPartSchema, settle, settlementSchema } from './core/lib/settlement.js';
 export { customerRefSchema, resolveCustomer } from './core/lib/customers.js';
 export { normalizePhone } from './core/lib/phone.js';
-export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints, undoVisitLoyalty } from './core/lib/loyalty.js';
+export { earnPoints, linkLoyaltyEntry, loyaltyInputSchema, redeemPoints, undoLoyalty } from './core/lib/loyalty.js';
 // Договоры ядра, к которым модуль подключает свои части: отчёт, баллы доверия, держатели продажи бара
 export { periodCond, periodParams, type ReportFilter, type ReportPart } from './core/reports/index.js';
 export { businessTz, computeTrust, countByCustomer, getTrustConfig, levelOf, offpeakSql, type TrustSource } from './core/trust/index.js';
-export type { SaleHolder, SaleOrigin } from './core/sales/index.js';
+export { annulSale, type SaleHolder, type SaleOrigin } from './core/sales/index.js';
 // Telegram: отправка, оповещения владельцу; раздел бота модуля (заказ из каталога магазина) и места клиента
 export {
   escapeHtml,
