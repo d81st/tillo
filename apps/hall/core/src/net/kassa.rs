@@ -147,7 +147,7 @@ impl Kassa {
             };
             match done {
                 Err(Error::Hall { code: Code::Stopped, .. }) => return,
-                Err(e) => eprintln!("[kassa] {e}"),
+                Err(e) => tracing::error!("[kassa] {e}"),
                 Ok(()) => {}
             }
         }
@@ -156,10 +156,10 @@ impl Kassa {
     pub async fn tick(&self) -> Result<()> {
         let t = self.hall.ask(|h, now| h.tick(now)).await?;
         for (id, e) in &t.failed {
-            eprintln!("[kassa] сессия {id} не закрылась по времени: {e}");
+            tracing::error!("[kassa] сессия {id} не закрылась по времени: {e}");
         }
         for e in &t.trouble {
-            eprintln!("[kassa] {e}");
+            tracing::error!("[kassa] {e}");
         }
         Ok(())
     }

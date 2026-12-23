@@ -1,2 +1,7 @@
 win/stage/
 win/out/
+# Касса, запущенная прямо из папки проекта: база, ключ и копии в репозиторий не попадают
+hall.db*
+kassa.secret
+backups/
+updates/

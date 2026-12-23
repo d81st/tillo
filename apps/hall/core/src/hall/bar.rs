@@ -147,13 +147,13 @@ impl Hall {
             .into_iter()
             .collect();
             run(c, "UPDATE bar_products SET active = 0", [])?;
-            for (i, p) in list.iter().enumerate() {
+            for (sort, p) in (0i64..).zip(list) {
                 run(
                     c,
                     "INSERT INTO bar_products (id, name, price, category, track_stock, stock, active, sort) VALUES (?1, ?2, ?3, ?4, ?5, ?6, 1, ?7)
                      ON CONFLICT (id) DO UPDATE SET name = excluded.name, price = excluded.price, category = excluded.category,
                        track_stock = excluded.track_stock, stock = excluded.stock, active = 1, sort = excluded.sort",
-                    (p.id, cut(&p.name, 80), p.price, cut(&p.category, 40), p.track_stock, p.stock - pending.get(&p.id).unwrap_or(&0), i),
+                    (p.id, cut(&p.name, 80), p.price, cut(&p.category, 40), p.track_stock, p.stock - pending.get(&p.id).unwrap_or(&0), sort),
                 )?;
             }
             Ok(((), vec![]))

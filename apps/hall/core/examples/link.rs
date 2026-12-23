@@ -253,7 +253,15 @@ async fn main() {
     println!("{}", json!({ "port": port, "strange": strange, "udp": udp, "fingerprint": tls.fingerprint }));
     let db = std::path::PathBuf::from(&args[1]);
     let backups = Backups::new(&db, db.with_extension("copies"), 300);
-    let house = House { port, fingerprint: tls.fingerprint.clone(), backups: Some((db, backups)), restart: None, gate: Gate::default(), updates };
+    let house = House {
+        port,
+        fingerprint: tls.fingerprint.clone(),
+        backups: Some((db, backups)),
+        restart: None,
+        gate: Gate::default(),
+        updates,
+        show: std::sync::OnceLock::new(),
+    };
     let ui = std::env::var("HALL_UI").map_or_else(|_| Ui::default(), |dir| Ui::load(Path::new(&dir)).unwrap());
     let routes = front::routes(App { kassa: kassa.clone(), cloud, house: Arc::new(house) }, ui);
     tokio::spawn(front::listen(listener, tls.clone(), routes.clone(), front::is_loopback));

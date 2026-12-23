@@ -48,7 +48,7 @@ impl Owner {
                 match hall.screens(clock(), &changed) {
                     Ok(screens) => show(screens),
                     Err(e) => {
-                        eprintln!("[hall] экраны не посчитаны, повторю со следующим действием: {e}");
+                        tracing::error!("[hall] экраны не посчитаны, повторю со следующим действием: {e}");
                         hall.put_back_changed(changed);
                     }
                 }

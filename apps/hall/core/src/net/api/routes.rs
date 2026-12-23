@@ -171,7 +171,11 @@ pub fn admin() -> Router<App> {
 /* ============================== Вход ============================== */
 
 pub async fn status(State(app): State<App>) -> Answer {
-    Ok(Json(app.kassa.hall.ask(|h, _| Ok(json!({ "setup": h.no_staff()?, "club": h.club_name()? }))).await?))
+    let mut about = app.kassa.hall.ask(|h, _| Ok(json!({ "setup": h.no_staff()?, "club": h.club_name()? }))).await?;
+    if let Some(logins) = app.house.show.get() {
+        about["demo"] = json!({ "logins": logins });
+    }
+    Ok(Json(about))
 }
 
 pub async fn setup(State(app): State<App>, Form(f): Form<forms::Setup>) -> Answer<impl Serialize> {
@@ -383,7 +387,7 @@ struct OnMap {
 }
 
 async fn hall(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
-    let (kassa, cloud) = (app.kassa.clone(), app.cloud.clone());
+    let (kassa, cloud, demo) = (app.kassa.clone(), app.cloud.clone(), app.house.show.get().is_some());
     app.act(who, move |h, by, role| {
         Ok(HallScreen {
             now: by.now,
@@ -399,7 +403,7 @@ async fn hall(State(app): State<App>, who: Who) -> Answer<impl Serialize> {
             prices_from_site: h.prices_from_site()?,
             screenshots: h.screenshots_allowed()?,
             cloud: cloud.as_ref().map(|c| h.site_view().map(|v| c.with(v).into())).transpose()?,
-            demo: false,
+            demo,
         })
     })
     .await

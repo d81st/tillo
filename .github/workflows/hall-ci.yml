@@ -77,7 +77,13 @@ jobs:
       - name: Оформление и правила кода
         run: cargo fmt --check && cargo clippy --locked --all-targets
         working-directory: apps/hall/core
-      - name: Сверка — деньги и сообщения
+      # Известные уязвимости в библиотеках и их лицензии (apps/hall/core/deny.toml)
+      - name: Библиотеки — уязвимости и лицензии
+        if: runner.os == 'Linux'
+        uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          manifest-path: apps/hall/core/Cargo.toml
+      - name: Сверка — деньги, сообщения и готовая программа
         run: cargo test --locked
         working-directory: apps/hall/core
       - name: Сверка — база, вечера, связь и запросы экрана на двух серверах

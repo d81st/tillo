@@ -73,3 +73,12 @@ export function listenMux(http: HttpServer, port: number, identity: TlsIdentity,
   net.once('close', () => tls.close());
   return net;
 }
+
+/** Свободен ли порт кассы (0 — любой, всегда свободен) */
+export function portIsFree(port: number): Promise<boolean> {
+  return new Promise((resolve) => {
+    const probe = createNetServer();
+    probe.once('error', () => resolve(false));
+    probe.listen(port, () => probe.close(() => resolve(true)));
+  });
+}

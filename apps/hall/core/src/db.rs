@@ -51,17 +51,17 @@ impl Db {
         Ok(out)
     }
 
-    pub fn version(&self) -> Result<usize> {
+    pub fn version(&self) -> Result<i64> {
         Ok(self.0.query_row("SELECT COALESCE(MAX(version), 0) FROM schema_version", [], |r| r.get(0))?)
     }
 
     fn migrate(&mut self) -> Result<()> {
         self.0.execute_batch("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER NOT NULL)")?;
         let cur = self.version()?;
-        for (i, sql) in steps().enumerate().skip(cur) {
+        for (version, sql) in (1i64..).zip(steps()).filter(|(version, _)| *version > cur) {
             self.tx(|tx| {
                 tx.execute_batch(sql)?;
-                tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [i + 1])?;
+                tx.execute("INSERT INTO schema_version (version) VALUES (?1)", [version])?;
                 Ok(())
             })?;
         }

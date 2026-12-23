@@ -11,7 +11,7 @@ import { RELEASE_PUBLIC_KEY } from './keys.js';
 import { Updates } from './updates.js';
 import { Staff } from './staff.js';
 import { startDiscovery } from './discovery.js';
-import { listenMux } from './transport.js';
+import { listenMux, portIsFree } from './transport.js';
 import { fileSealer } from './secrets.js';
 import { applyPendingRestore, Backups } from './backup.js';
 import { trustSystem } from './trust.js';
@@ -44,11 +44,17 @@ if (process.argv.includes('--demo')) {
 } else if (process.argv.includes('--watch')) {
   void startWatchProcess().then((r) => process.exit(r === 'gave-up' ? 1 : 0));
 } else {
-  startKassa();
+  void startKassa();
 }
 
-function startKassa(): void {
+async function startKassa(): Promise<void> {
   trustSystem();
+  const port = Number(process.env.HALL_PORT ?? 4780);
+  // Сначала порт, потом база: вторая касса, запущенная по ошибке, не должна трогать базу первой
+  if (!(await portIsFree(port))) {
+    console.error(`Порт ${port} занят — касса уже запущена?`);
+    process.exit(1);
+  }
   const { dbPath, backupDir } = home;
   // Администратор выбрал копию базы — ставим её до открытия базы (текущая перед этим тоже сохраняется)
   // Первый запуск после установки: папки базы ещё нет
@@ -92,7 +98,6 @@ function startKassa(): void {
   backupTimer.unref();
   // Перезапуск ради копии: касса закрывается с кодом 0. Сторож (--watch) поднимает её уже с копией
   const server = createHallServer({ hall, hub, staff, cloud, ...(ui ? { ui } : { uiDir }), backups, restart: () => void stop() });
-  const port = Number(process.env.HALL_PORT ?? 4780);
 
   // Раз в секунду закрываются сессии, у которых вышло время
   const timer = setInterval(() => {

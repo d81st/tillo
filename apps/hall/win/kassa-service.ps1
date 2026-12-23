@@ -9,16 +9,19 @@ param(
   # Папка данных: $HOME в PowerShell занято, поэтому -DataDir
   [string]$DataDir = (Join-Path $env:ProgramData 'Tillo\Kassa'),
   [string]$BackupDir = '',
+  # Папка программы: установщик зовёт сценарий и из временной папки
+  [string]$App = $PSScriptRoot,
   [switch]$PrivateNetwork
 )
 $ErrorActionPreference = 'Stop'
-$app = $PSScriptRoot
 $exe = Join-Path $app 'TilloKassa.exe'
 # Прежняя установка (до TilloKassa.exe): касса запускалась своим node.exe — при обновлении её тоже останавливаем и файлы убираем
 $oldNode = Join-Path $app 'node\node.exe'
 $task = 'Tillo Kassa'
 $rule = 'Tillo Kassa'
 $log = Join-Path $DataDir 'install.log'
+# Касса на Rust работает службой Windows: вернулись с неё на эту — служба не нужна
+$service = 'TilloKassa'
 
 function Note([string]$text) {
   New-Item -ItemType Directory -Force $DataDir | Out-Null
@@ -26,6 +29,7 @@ function Note([string]$text) {
 }
 
 function StopKassa {
+  Stop-Service -Name $service -Force -ErrorAction SilentlyContinue
   Stop-ScheduledTask -TaskName $task -ErrorAction SilentlyContinue
   # Сторож и сама касса — процессы TilloKassa.exe из папки программы (или старый node.exe оттуда же); чужие процессы не трогаем
   for ($i = 0; $i -lt 3; $i++) {
@@ -58,6 +62,7 @@ if ($Install) {
   # Автозапуск: при включении компьютера, от имени системы (без окна и без входа в Windows).
   # Без ограничения времени работы (по умолчанию Windows останавливает задачу через 3 дня) и с перезапуском при сбое
   StopKassa
+  & sc.exe delete $service | Out-Null
   # Прежние файлы (node\, app\, ui\) больше не нужны: касса и экран — внутри TilloKassa.exe
   foreach ($old in 'node', 'app', 'ui') { Remove-Item -Recurse -Force (Join-Path $app $old) -ErrorAction SilentlyContinue }
   $args_ = "--watch --home `"$DataDir`""

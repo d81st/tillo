@@ -4,6 +4,21 @@ use std::fmt;
 
 use crate::words::words;
 
+/// Ошибка вместе с причинами: «служба не запустилась: IO error: Отказано в доступе (5)». Без них журнал ничего не объясняет
+pub fn why(e: &(dyn std::error::Error + 'static)) -> String {
+    let mut out = e.to_string();
+    let mut next = e.source();
+    while let Some(e) = next {
+        let text = e.to_string();
+        // Многие пишут причину и сами
+        if !out.contains(&text) {
+            out = format!("{out}: {text}");
+        }
+        next = e.source();
+    }
+    out
+}
+
 pub type Result<T> = std::result::Result<T, Error>;
 
 words! {

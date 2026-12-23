@@ -115,7 +115,7 @@ pub(super) async fn attend(ws: WebSocket, kassa: Kassa) {
     if let Some((at, power)) = kassa.link.leave(pc, serial, last_seen, (kassa.clock)())
         && let Err(e) = kassa.hall.ask(move |h, _| h.link_lost(pc, at, power)).await
     {
-        eprintln!("[link] обрыв компьютера {pc} не записан: {e}");
+        tracing::error!("[link] обрыв компьютера {pc} не записан: {e}");
     }
     wire.finish(end).await;
 }
@@ -155,7 +155,7 @@ struct Machine {
 
 /// Поломка кассы: компьютеру — «попробуй ещё раз», подробности — в журнал
 fn broken(e: &Error) -> End {
-    eprintln!("[link] {e}");
+    tracing::error!("[link] {e}");
     End::Close(INTERNAL, "internal")
 }
 
@@ -366,7 +366,7 @@ fn refused(id: i64, e: &Error) -> ToPc {
     let (code, message) = match e {
         Error::Hall { code, message } => (*code, message.clone()),
         broken => {
-            eprintln!("[link] {broken}");
+            tracing::error!("[link] {broken}");
             (Code::Internal, "Не получилось — подойдите к администратору".to_owned())
         }
     };

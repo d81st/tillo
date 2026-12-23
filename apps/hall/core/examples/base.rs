@@ -20,7 +20,7 @@ fn dump(db: &Db) -> Result<Value> {
     let mut out = Map::new();
     for name in names {
         let mut q = c.prepare(&format!("SELECT * FROM {name} ORDER BY rowid"))?;
-        let cols: Vec<String> = q.column_names().into_iter().map(str::to_owned).collect();
+        let cols: Vec<String> = q.column_names().map(str::to_owned).collect();
         let rows: Vec<Value> = q
             .query_map([], |r| {
                 cols.iter()

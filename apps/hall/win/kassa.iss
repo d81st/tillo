@@ -3,6 +3,9 @@
 ; Ставить ничего заранее не нужно.
 ; После установки касса работает в фоне: планировщик Windows запускает её при включении компьютера (kassa-service.ps1).
 ; База, копии и журнал — в C:\ProgramData\Tillo\Kassa; удаление и обновление их не трогают.
+;
+; /DRust=1 — касса на Rust: TilloKassa.exe ставит себя службой Windows сама (install, stop, remove), kassa-service.ps1 не нужен.
+; Обе ставятся друг поверх друга на той же базе: перешли на Rust — можно вернуться
 
 #ifndef AppVersion
   #define AppVersion "0.1.0"
@@ -37,10 +40,18 @@ Name: "ru"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "Ярлык «Касса Tillo» на рабочем столе"
+#ifndef Rust
 Name: "privatenet"; Description: "Сделать сеть клуба «Частной» (иначе компьютеры зала могут не увидеть кассу)"
+#endif
 
 [Files]
 Source: "{#Stage}\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
+; Чем остановить прежнюю кассу: та, что стоит, может быть и другой — на Node.js или на Rust
+#ifdef Rust
+Source: "{#Stage}\TilloKassa.exe"; DestName: "kassa-stop.exe"; Flags: dontcopy
+#else
+Source: "{#Stage}\kassa-service.ps1"; Flags: dontcopy
+#endif
 
 [Icons]
 ; Экран кассы. С окном программы (TilloKassaApp.exe, сборка с /DWithApp, нужен WebView2 — он есть в Windows 11 и в
@@ -64,6 +75,9 @@ Filename: "{commonprograms}\Касса Tillo.url"; Section: "InternetShortcut"; 
 Type: files; Name: "{app}\TilloKassaApp.exe"
 Type: files; Name: "{commonprograms}\Касса Tillo (в браузере).lnk"
 #endif
+#ifdef Rust
+Type: files; Name: "{app}\kassa-service.ps1"
+#endif
 ; Прежняя ссылка-ярлык: вместо неё теперь окно приложения
 Type: files; Name: "{commondesktop}\Касса Tillo.url"; Check: HasEdge
 Type: files; Name: "{commonprograms}\Касса Tillo.url"; Check: HasEdge
@@ -73,12 +87,18 @@ Type: files; Name: "{commondesktop}\Касса Tillo.url"
 Type: files; Name: "{commonprograms}\Касса Tillo.url"
 
 [Run]
+#ifndef Rust
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\kassa-service.ps1"" -Install -BackupDir ""{code:BackupDir}"" {code:PrivateArg}"; StatusMsg: "Запускаем кассу…"; Flags: runhidden waituntilterminated
+#endif
 Filename: "{app}\TilloKassaApp.exe"; Description: "Открыть экран кассы"; Flags: postinstall nowait skipifsilent; Check: UseApp
 Filename: "http://localhost:4780"; Description: "Открыть экран кассы"; Flags: postinstall shellexec nowait skipifsilent; Check: not UseApp
 
 [UninstallRun]
+#ifdef Rust
+Filename: "{app}\TilloKassa.exe"; Parameters: "remove"; RunOnceId: "TilloKassaRemove"; Flags: runhidden waituntilterminated
+#else
 Filename: "powershell.exe"; Parameters: "-NoProfile -ExecutionPolicy Bypass -File ""{app}\kassa-service.ps1"" -Uninstall"; RunOnceId: "TilloKassaUninstall"; Flags: runhidden waituntilterminated
+#endif
 
 [Code]
 var
@@ -163,19 +183,38 @@ begin
   Result := not HasEdge and not UseApp;
 end;
 
+#ifndef Rust
 function PrivateArg(Param: String): String;
 begin
   if WizardIsTaskSelected('privatenet') then Result := '-PrivateNetwork' else Result := '';
 end;
+#endif
 
 { Обновление: работающая касса держит свои файлы — сначала её останавливаем }
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  Script: String;
   Code: Integer;
 begin
-  Script := ExpandConstant('{app}\kassa-service.ps1');
-  if FileExists(Script) then
-    Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + Script + '" -Stop', '', SW_HIDE, ewWaitUntilTerminated, Code);
   Result := '';
+#ifdef Rust
+  ExtractTemporaryFile('kassa-stop.exe');
+  if not Exec(ExpandConstant('{tmp}\kassa-stop.exe'), 'stop', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    Result := 'Не получилось остановить работающую кассу. Перезагрузите компьютер и запустите установку ещё раз.';
+#else
+  ExtractTemporaryFile('kassa-service.ps1');
+  Exec('powershell.exe', '-NoProfile -ExecutionPolicy Bypass -File "' + ExpandConstant('{tmp}\kassa-service.ps1') + '" -Stop -App "' + ExpandConstant('{app}') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code);
+#endif
 end;
+
+#ifdef Rust
+{ Служба, права на папку, брандмауэр, часы и запуск — делает сама касса. Не запустилась — говорим сразу, а не когда придут гости }
+procedure CurStepChanged(CurStep: TSetupStep);
+var
+  Code: Integer;
+begin
+  if CurStep <> ssPostInstall then exit;
+  WizardForm.StatusLabel.Caption := 'Запускаем кассу…';
+  if not Exec(ExpandConstant('{app}\TilloKassa.exe'), 'install --backups "' + BackupDir('') + '"', '', SW_HIDE, ewWaitUntilTerminated, Code) or (Code <> 0) then
+    SuppressibleMsgBox('Программа установлена, но касса не запустилась. Причина — в журнале: ' + ExpandConstant('{commonappdata}\Tillo\Kassa\logs'), mbError, MB_OK, IDOK);
+end;
+#endif

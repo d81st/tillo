@@ -7,7 +7,7 @@ name: Касса Tillo — программа (Windows)
 on:
   push:
     branches: [main]
-    paths: ['apps/hall/app/**', 'apps/hall/src/**', 'apps/hall/win/**', 'apps/hall/scripts/build-kassa-exe.mjs', '.github/workflows/hall-app.yml']
+    paths: ['apps/hall/app/**', 'apps/hall/core/**', 'apps/hall/src/**', 'apps/hall/win/**', 'apps/hall/scripts/build-kassa-exe.mjs', '.github/workflows/hall-app.yml']
   workflow_dispatch:
 
 permissions:
@@ -27,7 +27,9 @@ jobs:
           node-version: 22
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: apps/hall/app/src-tauri
+          workspaces: |
+            apps/hall/app/src-tauri
+            apps/hall/core
       - name: Пакеты кассы и программы
         run: |
           npm ci --prefix apps/hall
@@ -83,6 +85,17 @@ jobs:
           powershell -NoProfile -ExecutionPolicy Bypass -File check-kassa-setup.ps1 -Setup out/Tillo-Kassa-Setup.exe -WithApp
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Copy-Item out/Tillo-Kassa-Setup.exe ../app/out/Tillo-Kassa-Setup.exe
+      # Касса на Rust (глава 56): тот же установщик, внутри вместо Node.js — apps/hall/core. В клуб пока не отдаётся
+      - name: Установщик кассы на Rust
+        working-directory: apps/hall/win
+        run: ./build-kassa.ps1 -Rust -Version "0.1.${{ github.run_number }}" -AppExe ../app/out/TilloKassaApp.exe
+      - name: Касса на Rust — поверх нынешней, служба, сбой, копия базы, показ, возврат, удаление
+        shell: powershell
+        working-directory: apps/hall/win
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File check-kassa-rust.ps1 -Node out/Tillo-Kassa-Setup.exe -Rust out/Tillo-Kassa-Rust-Setup.exe -WithApp
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          Copy-Item out/Tillo-Kassa-Rust-Setup.exe ../app/out/Tillo-Kassa-Rust-Setup.exe
       - name: Выпуск на GitHub «kassa-app» — установщик на проверку в клубе (каждая удачная сборка заменяет файлы прежней)
         if: success() && github.ref == 'refs/heads/main'
         working-directory: apps/hall/app

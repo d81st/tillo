@@ -105,6 +105,8 @@ interface UploadResult {
   rejected?: Array<{ extId: string; error: string }>;
 }
 
+const REVOKED = 'Кассу отключили на сайте — подключите её заново новым кодом';
+
 export class Cloud {
   readonly url: string;
   private readonly fetch: typeof fetch;
@@ -124,6 +126,8 @@ export class Cloud {
   /** Балансы гостей, которые сайт уже знает (номер гостя → баланс) */
   private readonly sentBalances = new Map<string, number>();
   private force = false;
+  /** Сайт отказал на постоянном подключении; обмен, который шёл в это время, мог о том и не узнать */
+  private refused = false;
   private lastError: string | null = null;
   /** Первая беда идущего обмена: он из-за неё не прерывается, но кассир её видит */
   private trouble: string | null = null;
@@ -174,7 +178,9 @@ export class Cloud {
             },
             // Отключили на сайте — обычный запрос узнаёт причину и забывает ключ; обрыв — подключаемся при следующем обмене
             onClose: (refused) => {
-              if (refused && this.timer) void this.sync(true);
+              if (!refused || !this.timer) return;
+              this.refused = true;
+              void this.sync(true);
             },
           });
     // Ключ, записанный до закрытия секретов, закрываем при первом запуске
@@ -235,7 +241,8 @@ export class Cloud {
       business: this.get('business') ?? '',
       pairedAt: num(this.get('pairedAt')),
       lastOkAt: num(this.get('lastOkAt')),
-      lastError: this.lastError,
+      // «Отключена» и причина — вместе: в память причина попадает на мгновение позже, чем отметка в базу
+      lastError: this.lastError ?? (this.get('revoked') === '1' ? REVOKED : null),
       pending: counts.pending,
       rejected: counts.rejected,
       clockSkewMs: this.skew,
@@ -261,7 +268,7 @@ export class Cloud {
         this.set('key', null);
         this.set('revoked', '1');
         this.live?.drop();
-        throw new CloudError('APP_REVOKED', 'Кассу отключили на сайте — подключите её заново новым кодом', 401);
+        throw new CloudError('APP_REVOKED', REVOKED, 401);
       }
       throw new CloudError(data.code ?? 'ERROR', data.error ?? `Сайт ответил ошибкой ${status}`, status);
     }
@@ -381,7 +388,7 @@ export class Cloud {
     this.busy ??= this.cycle().finally(() => {
       this.busy = null;
       // Сайт сообщил новое, пока шёл обмен, — забираем сразу
-      if (this.news && this.linked) void this.sync();
+      if ((this.news || this.refused) && this.linked) void this.sync(this.refused);
     });
     return this.busy;
   }
@@ -398,6 +405,7 @@ export class Cloud {
   }
 
   private async cycle(): Promise<CloudStatus> {
+    this.refused = false;
     if (!this.linked) return this.status();
     // Подключаемся только при обмене по расписанию (start): разовые вызовы в проверках обходятся запросами
     if (this.timer) this.live?.keep(this.get('key')!);

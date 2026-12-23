@@ -21,6 +21,11 @@ pub fn stamp(ms: i64, tz: i64) -> String {
     at(ms + tz * 60_000).strftime("%Y%m%d-%H%M%S").to_string()
 }
 
+/// `2026-12-22 19:30:05` — для журнала, по часам клуба
+pub fn clock(ms: i64, tz: i64) -> String {
+    at(ms + tz * 60_000).strftime("%Y-%m-%d %H:%M:%S").to_string()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -32,6 +37,7 @@ mod tests {
         }
         assert_eq!(iso(1_797_949_805_120), "2026-12-22T14:30:05.120Z");
         assert_eq!(stamp(1_797_949_805_120, 300), "20261222-193005");
+        assert_eq!(clock(1_797_949_805_120, 300), "2026-12-22 19:30:05");
         assert_eq!(parse_iso("2026-12-22T19:30:05+05:00"), parse_iso("2026-12-22T14:30:05Z"));
         for bad in ["", "завтра", "2026-02-30T00:00:00Z", "2026-12-22", "2026-12-22T25:00:00Z"] {
             assert_eq!(parse_iso(bad), None, "{bad}");

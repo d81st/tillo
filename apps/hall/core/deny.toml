@@ -1,0 +1,22 @@
+# Проверка библиотек кассы (GitHub Actions и `cargo deny check`): известные уязвимости, лицензии и откуда взято.
+[graph]
+targets = ["x86_64-pc-windows-msvc", "x86_64-unknown-linux-gnu"]
+
+[advisories]
+yanked = "deny"
+
+# Касса продаётся закрытой программой: библиотеки с условием «откройте и свой код» не подходят
+[licenses]
+allow = ["MIT", "Apache-2.0", "Apache-2.0 WITH LLVM-exception", "BSD-2-Clause", "BSD-3-Clause", "ISC", "Zlib", "Unicode-3.0", "Unlicense"]
+
+[licenses.private]
+ignore = true
+
+[bans]
+multiple-versions = "allow"
+# Вторая библиотека шифрования не нужна: её сборка на Windows капризна
+deny = ["openssl-sys", "aws-lc-sys"]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"

@@ -108,7 +108,7 @@ impl Trouble {
             Self::Refused { message, .. } => message.clone(),
             Self::Own(Error::Hall { message, .. }) => message.clone(),
             Self::Own(e) => {
-                eprintln!("[site] {e}");
+                tracing::error!("[site] {e}");
                 "Ошибка обмена с сайтом".to_owned()
             }
         }
@@ -254,6 +254,8 @@ impl Cloud {
             // Пока идёт обмен, просьбы присоединяются к нему; новое подключение обрывает его и начинает заново
             loop {
                 let fresh = news.take();
+                // Отказ на постоянном подключении пришёл посреди обмена: этот обмен о нём мог и не узнать
+                let mut refused = false;
                 let relinked = {
                     let round = self.round(&mut memory, fresh);
                     tokio::pin!(round);
@@ -264,7 +266,10 @@ impl Cloud {
                                 None => return,
                                 Some(Event::Sync(done)) => waiting.push(done),
                                 Some(Event::News(n)) => merge(&mut news, n),
-                                Some(Event::Refused) => self.0.force.store(true, Ordering::Relaxed),
+                                Some(Event::Refused) => {
+                                    self.0.force.store(true, Ordering::Relaxed);
+                                    refused = true;
+                                }
                                 Some(e @ (Event::Linked(..) | Event::Unlink(_))) => break Some(e),
                             },
                         }
@@ -273,7 +278,7 @@ impl Cloud {
                 let again = match relinked {
                     Some(e) => self.hear(e, &mut memory, &mut news, &mut waiting).await,
                     // Сайт сообщил новое, пока шёл обмен, — забираем сразу
-                    None => news.is_some(),
+                    None => news.is_some() || refused,
                 };
                 if !again {
                     break;
@@ -338,7 +343,8 @@ impl Cloud {
         let live = self.0.key.borrow().as_ref().is_some_and(|k| self.0.live.ready(k));
         CloudStatus {
             url: self.0.wire.origin.clone(),
-            last_error: seen.last_error,
+            // «Отключена» и причина — вместе: в память причина попадает на мгновение позже, чем отметка в базу
+            last_error: seen.last_error.or_else(|| site.revoked.then(|| REVOKED.to_owned())),
             clock_skew_ms: seen.skew,
             online: seen.online.filter(|_| site.linked),
             live: site.linked && live,

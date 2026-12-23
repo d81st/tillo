@@ -1,4 +1,4 @@
-//! Экран кассира — готовые файлы. Читаются один раз при запуске и лежат в памяти уже сжатыми: адрес из запроса ищется в
+//! Экран кассира — готовые файлы, вшитые в саму программу. Читаются один раз при запуске и лежат в памяти уже сжатыми: адрес из запроса ищется в
 //! списке, а не на диске, поэтому вывести его за пределы папки нельзя вовсе.
 
 use std::collections::HashMap;
@@ -14,9 +14,16 @@ use axum::http::{StatusCode, Uri};
 use axum::response::{IntoResponse, Response};
 use flate2::Compression;
 use flate2::write::GzEncoder;
+use rust_embed::Embed;
 
 const MAIN: &str = "index.html";
 const POLICY: &str = "default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self' data:";
+
+/// Собранный экран (`apps/hall/app/dist`). В сборке для разработки читается с диска, в готовой — часть программы
+#[derive(Embed)]
+#[folder = "../app/dist"]
+#[allow_missing = true]
+struct Screen;
 
 struct File {
     kind: &'static str,
@@ -43,6 +50,20 @@ fn kind(name: &str) -> (&'static str, bool) {
     }
 }
 
+impl File {
+    fn new(name: &str, plain: Vec<u8>) -> io::Result<Self> {
+        let (kind, pack) = kind(name);
+        let gzip = if pack && plain.len() > 2048 {
+            let mut z = GzEncoder::new(Vec::new(), Compression::default());
+            z.write_all(&plain)?;
+            Some(z.finish()?.into())
+        } else {
+            None
+        };
+        Ok(Self { kind, plain: plain.into(), gzip })
+    }
+}
+
 fn read(dir: &Path, prefix: &str, out: &mut HashMap<String, File>) -> io::Result<()> {
     for entry in dir.read_dir()? {
         let entry = entry?;
@@ -51,16 +72,8 @@ fn read(dir: &Path, prefix: &str, out: &mut HashMap<String, File>) -> io::Result
             read(&entry.path(), &format!("{name}/"), out)?;
             continue;
         }
-        let plain = std::fs::read(entry.path())?;
-        let (kind, pack) = kind(&name);
-        let gzip = if pack && plain.len() > 2048 {
-            let mut z = GzEncoder::new(Vec::new(), Compression::default());
-            z.write_all(&plain)?;
-            Some(z.finish()?.into())
-        } else {
-            None
-        };
-        out.insert(name, File { kind, plain: plain.into(), gzip });
+        let file = File::new(&name, std::fs::read(entry.path())?)?;
+        out.insert(name, file);
     }
     Ok(())
 }
@@ -70,6 +83,12 @@ impl Ui {
         let mut files = HashMap::new();
         read(dir, "", &mut files)?;
         Ok(Self(Arc::new(files)))
+    }
+
+    /// Экран, вшитый в программу
+    pub fn built_in() -> io::Result<Self> {
+        let files = Screen::iter().filter_map(|name| Screen::get(&name).map(|f| File::new(&name, f.data.into_owned()).map(|f| (name.into_owned(), f))));
+        Ok(Self(Arc::new(files.collect::<io::Result<_>>()?)))
     }
 
     /// Файл по адресу; незнакомый адрес — главная страница: дальше разберётся сам экран

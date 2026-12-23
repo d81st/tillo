@@ -12,7 +12,7 @@ import { createIdentity, fingerprint, identityValid } from './cert.js';
 import { Db } from './db.js';
 import { Hall } from './hall.js';
 import { Staff } from './staff.js';
-import { listenMux, redirectResponse } from './transport.js';
+import { listenMux, redirectResponse, portIsFree } from './transport.js';
 
 /** Шифрование связи кассы: сертификат, один порт для открытого (только свой компьютер) и шифрованного соединения */
 
@@ -140,5 +140,10 @@ describe('один порт: свой компьютер — открыто, о�
     assert.doesNotMatch(evil, /\r\nX:/);
     assert.match(redirectResponse(Buffer.from('GET / HTTP/1.1\r\n\r\n')).toString(), /^HTTP\/1\.1 400 /);
     assert.match(redirectResponse(Buffer.from('GET / HTTP/1.1\r\nHost: x\r\nevil\r\n\r\n')).toString(), /Location: https:\/\/x\//);
+  });
+
+  test('занятый порт виден заранее: вторая касса базу первой не откроет', async () => {
+    assert.equal(await portIsFree(await ready), false);
+    assert.equal(await portIsFree(0), true);
   });
 });

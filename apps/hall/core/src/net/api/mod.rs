@@ -8,7 +8,7 @@ mod routes;
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use axum::body::to_bytes;
@@ -20,6 +20,7 @@ use axum::middleware::{Next, from_fn, from_fn_with_state};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
+use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::{Value, json};
 use tokio::sync::Notify;
@@ -53,6 +54,16 @@ pub struct House {
     pub gate: Gate,
     /// Выпуски программы ПК
     pub updates: Option<Arc<Updates>>,
+    /// Показ владельцу клуба: кем войти одной кнопкой — когда зал готов. У настоящей кассы нет
+    pub show: OnceLock<&'static [ShowLogin]>,
+}
+
+/// Вход одной кнопкой: пароль показа известен всем
+#[derive(Debug, Clone, Copy, Serialize)]
+pub struct ShowLogin {
+    pub title: &'static str,
+    pub login: &'static str,
+    pub password: &'static str,
 }
 
 #[derive(Clone)]
@@ -210,7 +221,7 @@ impl From<Error> for Refusal {
         match e {
             Error::Hall { code, message } => Self { code, body: json!({ "error": message, "code": code }) },
             broken => {
-                eprintln!("[api] {broken}");
+                tracing::error!("[api] {broken}");
                 Self { code: Code::Internal, body: json!({ "error": "Ошибка сервера зала", "code": Code::Internal }) }
             }
         }
