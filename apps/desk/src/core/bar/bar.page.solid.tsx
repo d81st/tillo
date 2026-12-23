@@ -19,7 +19,7 @@ import ProductBrowser from './components/ProductBrowser.solid';
 import { ProductSheet, StockSheet } from './components/ProductSheets.solid';
 import ReceiptSheet, { ReceiptsSheet } from './components/ReceiptSheet.solid';
 import ReturnSheet from './components/ReturnSheet.solid';
-import ShopTools from './components/ShopTools.solid';
+import { createShopTools } from './components/ShopTools.solid';
 import StockOverviewSheet from './components/StockOverviewSheet.solid';
 import SuppliersSheet from './components/SuppliersSheet.solid';
 import WeightSheet from './components/WeightSheet.solid';
@@ -145,6 +145,7 @@ export default function BarPage() {
     s.editable && (can('session.void') || (seller() && s.createdById === user()?.id && Date.now() - new Date(s.createdAt).getTime() <= 5 * 60 * 1000));
 
   /** Кнопки склада и возврата над товарами */
+  const shopTools = createShopTools();
   const stockActions = (): Array<{ label: string; icon: IconName; onClick: () => void }> => [
     ...((seller() || manager()) && list().length > 0
       ? [watcher() ? { label: 'Приходы', icon: 'history' as IconName, onClick: () => setReceipts(true) } : { label: 'Приход', icon: 'plus' as IconName, onClick: () => setReceipt(true) }]
@@ -158,6 +159,7 @@ export default function BarPage() {
     ...(seesSuppliers() && list().length > 0 ? [{ label: 'Поставщики', icon: 'truck' as IconName, onClick: () => setSuppliersOpen(true) }] : []),
     // Кассиру без права — тоже: покупатель пришёл с возвратом, и надо сказать, кто его оформит
     ...((refunder() || seller()) && list().length > 0 ? [{ label: 'Возврат', icon: 'undo' as IconName, onClick: () => setReturning(true) }] : []),
+    ...(shop() ? shopTools.actions() : []),
   ];
 
   /** Возврат и удаление чека — одни и те же в таблице и в карточках */
@@ -229,14 +231,9 @@ export default function BarPage() {
         <Show
           when={desktop()}
           fallback={
-            <>
-              <Show when={shop()}>
-                <ShopTools />
-              </Show>
-              <Show when={stockActions().length > 0}>
-                <Menu label="Ещё" items={stockActions()} />
-              </Show>
-            </>
+            <Show when={stockActions().length > 0}>
+              <Menu label="Ещё" items={stockActions()} />
+            </Show>
           }
         >
           <For each={stockActions()}>
@@ -246,9 +243,6 @@ export default function BarPage() {
               </Button>
             )}
           </For>
-          <Show when={shop()}>
-            <ShopTools />
-          </Show>
         </Show>
         <Show when={manager()}>
           <Button tone="primary" size="sm" icon="plus" onClick={() => setEditing('new')}>
@@ -397,6 +391,7 @@ export default function BarPage() {
       <Show when={suppliersOpen()}>
         <SuppliersSheet onClose={() => setSuppliersOpen(false)} />
       </Show>
+      {shopTools.sheets()}
       <Show when={returning()} keyed>
         {(r) => (
           <ReturnSheet

@@ -378,8 +378,9 @@ export default function AppShell(props: { children: JSX.Element }) {
         </main>
       </div>
 
+      {/* Открыта клавиатура (узко и низко) — меню не занимает остаток экрана */}
       <nav
-        class="fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-border bg-[rgba(17,23,34,0.96)] pb-[var(--safe-b)] backdrop-blur-[12px] print:hidden! in-data-[theme=light]:bg-[rgba(255,255,255,0.96)] lg:hidden"
+        class="[@media(max-height:420px)_and_(max-width:480px)]:hidden fixed inset-x-0 bottom-0 z-30 flex justify-center border-t border-border bg-[rgba(17,23,34,0.96)] pb-[var(--safe-b)] backdrop-blur-[12px] print:hidden! in-data-[theme=light]:bg-[rgba(255,255,255,0.96)] lg:hidden"
         aria-label="Основные разделы"
       >
         <For each={tabs()}>

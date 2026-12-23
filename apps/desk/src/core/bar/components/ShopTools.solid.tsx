@@ -3,6 +3,7 @@ import { formatQty, formatUZS, todayISO } from '../../../shared/format';
 import { useAuth } from '../../../solid/shared/auth';
 import { createLiveQuery } from '../../../solid/shared/hooks';
 import { Input, NativeSelect } from '../../../solid/components/ui/parts.solid';
+import type { IconName } from '../../../solid/shared/icons.solid';
 import { Button, Field, MoneyInput, NumberStepper, Sheet, SheetActions, useAction } from '../../../solid/shared/ui';
 import { rpc } from '@/shared/rpc';
 import { printLabels } from '../shopTools.shared';
@@ -13,24 +14,23 @@ import { productsList } from '../bar.data';
  * заказы поставщику — принятые или отменённые на другом устройстве (products), поставщики (suppliers), остатки
  * партий после продаж и оплаты заказов магазина (products, sales, shop).
  */
-export default function ShopTools() {
+export function createShopTools() {
   const { can } = useAuth();
   const [open, setOpen] = createSignal<null | 'labels' | 'order' | 'expiry'>(null);
   const manage = () => can('bar.manage');
   const see = () => manage() || can('bar.sell') || can('reports.view');
-  return (
-    <Show when={see()}>
-      <Show when={manage()}>
-        <Button tone="secondary" size="sm" icon="printer" onClick={() => setOpen('labels')}>
-          Ценники
-        </Button>
-        <Button tone="secondary" size="sm" icon="truck" onClick={() => setOpen('order')}>
-          Заказ поставщику
-        </Button>
-      </Show>
-      <Button tone="secondary" size="sm" icon="clock" onClick={() => setOpen('expiry')}>
-        Сроки
-      </Button>
+  /** Действия — кнопками или строками меню «Ещё»: решает экран */
+  const actions = (): Array<{ label: string; icon: IconName; onClick: () => void }> => [
+    ...(manage()
+      ? [
+          { label: 'Ценники', icon: 'printer' as const, onClick: () => setOpen('labels') },
+          { label: 'Заказ поставщику', icon: 'truck' as const, onClick: () => setOpen('order') },
+        ]
+      : []),
+    ...(see() ? [{ label: 'Сроки', icon: 'clock' as const, onClick: () => setOpen('expiry') }] : []),
+  ];
+  const sheets = () => (
+    <>
       <Show when={open() === 'labels'}>
         <LabelsSheet onClose={() => setOpen(null)} />
       </Show>
@@ -40,7 +40,25 @@ export default function ShopTools() {
       <Show when={open() === 'expiry'}>
         <ExpirySheet onClose={() => setOpen(null)} />
       </Show>
-    </Show>
+    </>
+  );
+  return { actions, sheets };
+}
+
+/** Те же действия кнопками — на странице «Магазин» */
+export default function ShopTools() {
+  const tools = createShopTools();
+  return (
+    <>
+      <For each={tools.actions()}>
+        {(x) => (
+          <Button tone="secondary" size="sm" icon={x.icon} onClick={x.onClick}>
+            {x.label}
+          </Button>
+        )}
+      </For>
+      {tools.sheets()}
+    </>
   );
 }
 

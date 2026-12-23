@@ -61,7 +61,8 @@ export const panelSide =
 export const dialogHeader = 'relative flex touch-none items-center gap-2 border-b border-border pt-3.5 pr-2 pb-2.5 pl-[18px]';
 /** «Ручка» для свайпа вниз на телефоне */
 export const dialogHandle = 'absolute top-1.5 left-1/2 h-1 w-10 [transform:translateX(-50%)] rounded-[4px] bg-border-strong min-[720px]:hidden';
-export const dialogBody = 'flex min-w-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-[18px] py-4';
+/** Окно на тесном экране прокручивается, а не сжимает содержимое: без shrink-0 переключатель (overflow: hidden) становился полоской в 5 точек */
+export const dialogBody = '[&>*]:shrink-0 flex min-w-0 flex-1 flex-col gap-3.5 overflow-x-hidden overflow-y-auto overscroll-contain px-[18px] py-4';
 export const dialogFooter = 'border-t border-border bg-card px-[18px] pt-3 pb-[calc(12px+var(--safe-b))]';
 
 /* ---------- Подсказка (Tooltip) ---------- */

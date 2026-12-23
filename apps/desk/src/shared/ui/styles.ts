@@ -85,11 +85,13 @@ export const sectionLink = '-my-3 inline-flex items-center gap-1 py-3 font-sans 
 /** Сетка товаров: 2 → 3 (≥560) → 5 (≥900) колонок; с боковым меню на 1024–1279 — 4, на ≥1500 — 6 */
 export const productGrid = 'grid grid-cols-2 gap-2 min-[560px]:grid-cols-3 min-[900px]:grid-cols-5 lg:max-[1280px]:grid-cols-4 min-[1500px]:grid-cols-6';
 /** Плитка товара; в корзине — синяя рамка и подложка. Нажатие без мыши подсвечивает рамку */
-export const productCard = (inCart?: boolean) =>
+/** minus — на плитке есть «− 2»: снизу место под него. Без него выбранная плитка не растёт, и соседние не прыгают под пальцем */
+export const productCard = (inCart?: boolean, minus = true) =>
   cn(
     'relative flex min-h-[84px] min-w-0 flex-col gap-1 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 text-left',
     '[transition:border-color_0.2s,transform_0.2s_var(--ease),box-shadow_0.2s,background-color_0.3s] motion-reduce:transition-none disabled:opacity-45 enabled:not-hover:active:border-primary',
-    inCart && 'border-primary bg-[linear-gradient(0deg,var(--accent-soft),var(--accent-soft))] pb-[52px]',
+    inCart && 'border-primary bg-[linear-gradient(0deg,var(--accent-soft),var(--accent-soft))]',
+    inCart && minus && 'pb-[52px]',
     'enabled:hover:border-border-strong enabled:hover:[transform:translateY(-1px)] dark:enabled:hover:shadow-[0_10px_24px_-16px_rgba(0,0,0,0.9)] in-data-[theme=light]:enabled:hover:shadow-[0_10px_22px_-16px_rgba(22,34,56,0.45)]',
   );
 export const productName = 'pr-[22px] leading-[1.25] font-semibold [overflow-wrap:anywhere]';

@@ -1,12 +1,14 @@
 // Сквозная проверка рабочего дня (учебник, глава 67) — кафе, салон, магазин, гостиница и клуб, настоящими нажатиями:
 // открыл смену → продал → часть записал в долг → долг вернули → возврат или отмена оплаты → сдал кассу с недостачей →
 // следующий кассир видит, сколько ему оставили → владелец видит недостачу и принимает смену.
-//   BASE=http://localhost:3100 node scripts/e2e/cashier-day.mjs       ONLY=Кафе — одна отрасль
+//   BASE=http://localhost:3100 node scripts/e2e/cashier-day.mjs       ONLY=Кафе — одна отрасль, PHONE=1 — с телефона
 // Нужны: запущенный сервер с проверочной базой, Playwright (PLAYWRIGHT_DIR). Настройка бизнеса — серверными функциями, день — экраном.
 import { createRequire } from 'node:module';
-const { chromium } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_DIR ?? 'playwright');
+const { chromium, devices } = createRequire(import.meta.url)(process.env.PLAYWRIGHT_DIR ?? 'playwright');
 const BASE = process.env.BASE ?? 'http://localhost:3100';
 const SHOTS = process.env.SHOTS ?? '/tmp';
+/** PHONE=1 — весь день с телефона */
+const PHONE = !!process.env.PHONE;
 const tag = Date.now().toString(36).slice(-5);
 
 const fn = async (path, input, token) => {
@@ -21,7 +23,7 @@ const browser = await chromium.launch();
 const text = async (l) => (await l.innerText()).replace(/\s+/g, ' ');
 /** Человек за своим компьютером: вошёл и работает */
 async function person(username) {
-  const p = await (await browser.newContext({ viewport: { width: 1280, height: 800 }, locale: 'ru-RU' })).newPage();
+  const p = await (await browser.newContext({ ...(PHONE ? devices['Pixel 7'] : { viewport: { width: 1280, height: 800 } }), locale: 'ru-RU' })).newPage();
   p.setDefaultTimeout(8000);
   const btn = (name) => p.getByRole('button', { name });
   const sheet = () => p.locator('[role=dialog]').last();
@@ -36,8 +38,18 @@ async function person(username) {
   await p.fill('input[autocomplete="username"]', username);
   await p.fill('input[type=password]', 'day-pass-1');
   await p.keyboard.press('Enter');
+  // На телефоне у клуба и кафе первая вкладка пульта — столы, «Требует внимания» — на «Важном» (с числом на вкладке)
+  const important = p.getByRole('tab', { name: /^Важное/ });
+  await p.getByText('Требует внимания').or(important).first().waitFor();
+  if (await important.count()) await important.click();
   await p.getByText('Требует внимания').first().waitFor();
-  return { p, btn, sheet, go, toast, field, closed };
+  /** Действие страницы: на компьютере — кнопка, на телефоне — строка в «Ещё» */
+  const action = async (name) => {
+    if (!PHONE) return btn(name).first().click();
+    await p.locator('main').getByRole('button', { name: 'Ещё' }).first().click();
+    await p.getByRole('menuitem', { name }).click();
+  };
+  return { p, btn, sheet, go, toast, field, closed, action };
 }
 
 /** «Смешанно»: картой не дали, наличными — cash, остальное в долг на нового человека */
@@ -52,9 +64,9 @@ async function partlyInDebt({ sheet, btn, field, toast }, cash, who) {
   await toast('в долг —');
 }
 /** Возврат одной штуки первой позиции чека */
-async function giveBack({ p, btn, sheet, go, toast }, money) {
+async function giveBack({ p, btn, sheet, go, toast, action }, money) {
   await go('/bar');
-  await btn(/^Возврат$/).first().click();
+  await action(/^Возврат$/);
   await p.locator('[role=dialog] button').filter({ hasText: 'Чек #' }).first().click();
   await sheet().locator('input:visible').first().fill('1');
   await btn('Не подошёл').click();
@@ -215,7 +227,8 @@ TRADES.Клуб = {
   },
   async after({ p, btn, sheet, go, toast }) {
     await go('/history');
-    await p.locator('main tbody tr').first().click();
+    // На телефоне — карточки, на компьютере — таблица
+    await p.locator(PHONE ? 'main button:has-text("Стол 1")' : 'main tbody tr').first().click();
     await btn('Отменить оплату').first().click();
     await p.locator('[role=alertdialog] input').fill('Платит картой');
     await btn('Отменить оплату').last().click();
@@ -285,7 +298,7 @@ const one = async ([name, trade], index) => {
     // Права на возврат у него нет — программа говорит, к кому идти (без товаров возвращать нечего)
     if (!trade.noGoods) {
       await next.go('/bar');
-      await next.btn(/^Возврат$/).first().click();
+      await next.action(/^Возврат$/);
       await next.p.getByText('Возврат оформляет администратор').waitFor();
     }
 
@@ -295,7 +308,8 @@ const one = async ([name, trade], index) => {
     if (short) await boss.p.getByText(`в кассе не хватает ${due(short)}`).waitFor();
     await boss.btn('Проверить').first().click();
     await boss.p.locator('main').getByText('ждёт подтверждения').first().click();
-    await boss.btn('Проверить и подтвердить').first().click();
+    // На телефоне карточка смены сразу открывает проверку
+    if (!PHONE) await boss.btn('Проверить и подтвердить').first().click();
     await boss.btn(/^Подтвердить|^Принять/).last().click();
     await boss.p.locator('main').getByText('подтверждена', { exact: true }).first().waitFor();
     console.log(`✓ ${name}: день кассира, пересменка и проверка владельцем`);

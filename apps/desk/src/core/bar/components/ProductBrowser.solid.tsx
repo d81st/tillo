@@ -80,7 +80,7 @@ export default function ProductBrowser(props: {
               const unit = () => (p.byWeight ? <small class="text-[0.7em] font-semibold text-muted-foreground">/кг</small> : null);
               return (
                 <div style={{ position: 'relative' }}>
-                  <button type="button" class={productCard(inCart() > 0)} style={{ width: '100%' }} onClick={() => props.onPick(p)} disabled={blocked() && !props.renderExtra}>
+                  <button type="button" class={productCard(inCart() > 0, !!props.onMinus)} style={{ width: '100%' }} onClick={() => props.onPick(p)} disabled={blocked() && !props.renderExtra}>
                     <span class={productName}>{p.name}</span>
                     <Show when={p.recipe}>
                       <span class={productStock()}>по техкарте · {p.recipe!.items.length} прод.</span>
