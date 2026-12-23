@@ -20,6 +20,10 @@ export async function tradeDay(trade: Trade, seed: number, steps: number): Promi
   await t.owner.settings.saveBusiness({ name: 'День', phone: '', address: '', openTime: '10:00', closeTime: '02:00', creditLimitNormal: 1_000_000_000, creditLimitReliable: 1_000_000_000 });
   await t.owner.loyalty.saveSettings({ on: true, earnPct: 5, maxRedeemPct: 50 });
   const tills: Rpc[] = [t.a, t.b, t.admin];
+  if (seed % 2 === 0) {
+    await t.owner.settings.ownerWorks({ on: true });
+    tills.push(t.owner);
+  }
   const products: Array<{ id: number; price: number }> = [];
   const stock = new Map<number, number>();
   for (const price of [3_333, 12_000, 25_500]) {

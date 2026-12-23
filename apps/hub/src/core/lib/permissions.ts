@@ -13,6 +13,7 @@ export type Role = 'superadmin' | StaffRole;
  * Владелец наблюдает и управляет людьми — в работу смены не вмешивается: не запускает и не останавливает время,
  * не продаёт, не принимает деньги, не даёт скидок, не отменяет операции, не двигает товар и деньги кассы.
  * Ему — отчёты и аудит, сотрудники и их права, настройки, цены и справочники, приём смен и утверждение погашений.
+ * Работает один — включает «Я сам работаю за кассой» (business_settings.owner_works): к этому добавляются права администратора.
  */
 const OWNER_PERMISSIONS: readonly Permission[] = rolePermissions('owner');
 
@@ -35,9 +36,10 @@ function isPermission(p: string): p is Permission {
 }
 
 /**
- * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются.
+ * Итоговые права: пресет роли + поправки. У владельца права зафиксированы и поправками не меняются; ownerWorks — он сам за кассой.
  */
-export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined): Permission[] {
+export function effectivePermissions(role: Role, overrides: Record<string, boolean> | null | undefined, ownerWorks = false): Permission[] {
+  if (role === 'owner' && ownerWorks) return PERMISSIONS.filter((p) => ROLE_PRESETS.owner.includes(p) || ROLE_PRESETS.admin.includes(p));
   if (role === 'owner' || role === 'superadmin') return [...ROLE_PRESETS[role]];
   const set = new Set<Permission>(ROLE_PRESETS[role] ?? []);
   for (const [k, v] of Object.entries(overrides ?? {})) {

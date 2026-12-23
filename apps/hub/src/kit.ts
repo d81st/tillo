@@ -26,7 +26,7 @@ export { changed } from './core/live/index.js';
 export { subscribe as subscribeLive } from './core/live/index.js';
 export type { SocketAccept } from './http/sockets.js';
 // Права сотрудника вне meta (часть ответа — только тем, у кого есть право)
-export { assertPerm, can, isManager, MONEY_PERMS, seesShiftMoney } from './middleware/auth.js';
+export { assertPerm, can, isManager, MONEY_PERMS, seesShiftMoney, watches } from './middleware/auth.js';
 // Смена и время бизнеса; деньги смены считает ядро (их же берут «Отчёты» и сводка в шапке)
 export { assertShiftNotClosed, getOpenShift, requireOpenShift } from './core/lib/shift.js';
 export { shiftSummary } from './core/reports/index.js';

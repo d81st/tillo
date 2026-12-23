@@ -1,10 +1,10 @@
 import { HttpError } from '../../middleware/errors.js';
 import type { Db } from '../lib/db.js';
-import type { AuthUser } from '../../middleware/auth.js';
+import { watches, type AuthUser } from '../../middleware/auth.js';
 
 /** Владелец задаёт цены и справочник, но товар не двигает: приход, списание и пересчёт делают сотрудники */
 export function ownerHandsOff(user: AuthUser): void {
-  if (user.role === 'owner') {
+  if (watches(user)) {
     throw new HttpError(403, 'Приход, списание и пересчёт товара делают администратор и кассиры — владелец смотрит их в истории и аудите', 'OWNER_HANDS_OFF');
   }
 }

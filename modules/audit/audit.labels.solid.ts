@@ -69,7 +69,7 @@ const ACTIONS: Record<string, string> = {
   'brand.picture': 'Картинка фирменного стиля',
   'platform.business_block': 'Бизнес заблокирован',
   'platform.business_unblock': 'Бизнес разблокирован',
-  'settings.owner_works': 'Владелец за кассой (старая настройка)',
+  'settings.owner_works': 'Владелец сам за кассой',
   'staff.attach_admin': 'Админ подключён из другого бизнеса',
   'stock.receipt': 'Приход от поставщика',
   'supplier.create': 'Новый поставщик',

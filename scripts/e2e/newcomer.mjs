@@ -53,6 +53,37 @@ const TRADES = {
       return /^Принять/;
     },
   },
+  // Парикмахер работает один: второго входа нет, мастер и кассир — он сам
+  'Салон, один человек': {
+    industry: 'Салон / парикмахерская',
+    solo: true,
+    async owner({ p, btn, fill, go }) {
+      await btn('Я работаю один').click();
+      await p.getByText('Я сам работаю за кассой').click();
+      await p.getByText('Теперь вы можете открыть смену').waitFor();
+      await go('/settings?tab=services');
+      await btn('Добавить услугу').first().click();
+      await fill(0, 'Стрижка');
+      await fill(2, '50000');
+      await btn('Добавить').last().click();
+      await go('/staff');
+      await p.locator('main').getByText('Хозяин').first().click();
+      await p.locator('[role=dialog]').getByText('Работает мастером').click();
+      await btn('Сохранить').last().click();
+      await p.getByText('Сотрудник сохранён').waitFor();
+    },
+    async sell({ p, btn, sheet, go }) {
+      await go('/salon');
+      await btn('В очередь').first().click();
+      await sheet().getByText('Стрижка').first().click();
+      await btn('В очередь').last().click();
+      await p.getByText('к любому мастеру').first().click();
+      await sheet().locator('select').first().selectOption({ label: 'Хозяин' });
+      await btn('Начать').last().click();
+      await btn(/^Оплата/).last().click();
+      return /^Принять/;
+    },
+  },
   Магазин: {
     industry: 'Магазин',
     async owner({ p, btn, fill }) {
@@ -141,21 +172,26 @@ for (const [name, trade] of Object.entries(TRADES)) {
     await o.btn('Начать работу').click();
     await o.p.getByText('С чего начать').waitFor();
     await trade.owner(o, user);
-    await o.go('/staff');
-    await o.btn('Сотрудник').first().click();
-    await o.fill(0, 'Кассир');
-    await o.fill(1, `${user}-k`);
-    await o.fill(2, 'pass-1234');
-    await o.btn('Добавить').last().click();
-    await o.p.getByText(`${user}-k`).first().waitFor();
+    if (!trade.solo) {
+      await o.go('/staff');
+      await o.btn('Сотрудник').first().click();
+      await o.fill(0, 'Кассир');
+      await o.fill(1, `${user}-k`);
+      await o.fill(2, 'pass-1234');
+      await o.btn('Добавить').last().click();
+      await o.p.getByText(`${user}-k`).first().waitFor();
+    }
     await o.go('/');
     await o.p.getByText('До первой оплаты — 1 шаг').waitFor();
 
-    const k = (now = await open());
-    await k.go('/login');
-    await k.p.fill('input[autocomplete="username"]', `${user}-k`);
-    await k.p.fill('input[type=password]', 'pass-1234');
-    await k.p.keyboard.press('Enter');
+    let k = o;
+    if (!trade.solo) {
+      k = now = await open();
+      await k.go('/login');
+      await k.p.fill('input[autocomplete="username"]', `${user}-k`);
+      await k.p.fill('input[type=password]', 'pass-1234');
+      await k.p.keyboard.press('Enter');
+    }
     await k.p.getByText('Смена не открыта').first().waitFor();
     const pay = await trade.sell(k);
     await k.btn(pay).last().click();

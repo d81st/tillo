@@ -82,6 +82,13 @@ export function StartPanel() {
                     <Button tone={next() === s.key ? 'primary' : undefined} size="sm" onClick={() => navigate(s.to!)}>
                       {s.action}
                     </Button>
+                    <Show when={s.alt}>
+                      {(a) => (
+                        <Button tone="ghost" size="sm" onClick={() => navigate(a().to)}>
+                          {a().action}
+                        </Button>
+                      )}
+                    </Show>
                   </Show>
                 </div>
               </li>

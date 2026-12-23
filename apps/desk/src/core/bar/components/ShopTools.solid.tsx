@@ -92,7 +92,7 @@ function LabelsSheet(props: { onClose: () => void }) {
 }
 
 function OrdersSheet(props: { onClose: () => void }) {
-  const { user } = useAuth();
+  const { watches } = useAuth();
   const { run, pending } = useAction();
   const orders = createLiveQuery({ fetch: () => rpc.products.supplierOrders.list(), topics: ['products'] });
   const suppliers = createLiveQuery({ fetch: () => rpc.suppliers.list(), topics: ['suppliers'] });
@@ -105,7 +105,7 @@ function OrdersSheet(props: { onClose: () => void }) {
   const [lines, setLines] = createSignal<Array<{ productId: number; name: string; qty: number; unitCost: number; expiresOn: string | null }>>([]);
   const active = createMemo(() => (products.data() ?? []).filter((p) => p.isActive));
   // Владелец товар руками не принимает — это делает кассир на смене
-  const handsOff = () => user()?.role === 'owner';
+  const handsOff = watches;
 
   function addLine() {
     const p = active().find((x) => x.id === Number(productId()));

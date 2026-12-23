@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import { query } from '../../db/pool.js';
+import type { AuthUser } from '../../middleware/auth.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../lib/audit.js';
 import { withTx, num, type Db } from '../lib/db.js';
@@ -43,16 +44,19 @@ export async function listApprovals(status: string): Promise<{ rows: ApprovalRow
 }
 
 /** «Четыре глаза»: кто принял деньги, тот их не утверждает — проверяет другой человек */
-async function assertNotOwnPayments(db: Db, userId: number, paymentIds: number[]) {
-  const own = await db.query(`SELECT 1 FROM payments WHERE id = ANY($1::int[]) AND created_by = $2 LIMIT 1`, [paymentIds, userId]);
+async function assertNotOwnPayments(db: Db, user: AuthUser, paymentIds: number[]) {
+  // Владелец сам за кассой: другого человека нет, проверяет он же
+  if (user.ownerWorks) return;
+  const own = await db.query(`SELECT 1 FROM payments WHERE id = ANY($1::int[]) AND created_by = $2 LIMIT 1`, [paymentIds, user.id]);
   if (own.rowCount) {
     throw new HttpError(403, 'Своё погашение утверждает другой человек — тот, кто сверяет кассу', 'OWN_PAYMENT');
   }
 }
 
-export async function approvePayments(paymentIds: z.infer<typeof approvePaymentsSchema>['paymentIds'], userId: number) {
+export async function approvePayments(paymentIds: z.infer<typeof approvePaymentsSchema>['paymentIds'], user: AuthUser) {
+  const userId = user.id;
   const out = await withTx(async (client) => {
-    await assertNotOwnPayments(client, userId, paymentIds);
+    await assertNotOwnPayments(client, user, paymentIds);
     const { rows } = await client.query<{ id: number; amount: string; method: string }>(
       `UPDATE payments SET review_status = 'approved', reviewed_by = $1, reviewed_at = now()
        WHERE id = ANY($2::int[]) AND source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')
@@ -75,9 +79,10 @@ export async function approvePayments(paymentIds: z.infer<typeof approvePayments
   return (out);
 }
 
-export async function disputePayment(id: number, note: z.infer<typeof disputePaymentSchema>['note'], userId: number) {
+export async function disputePayment(id: number, note: z.infer<typeof disputePaymentSchema>['note'], user: AuthUser) {
+  const userId = user.id;
   await withTx(async (client) => {
-    await assertNotOwnPayments(client, userId, [id]);
+    await assertNotOwnPayments(client, user, [id]);
     const r = await client.query(
       `UPDATE payments SET review_status = 'disputed', reviewed_by = $1, reviewed_at = now(), review_note = $2
        WHERE id = $3 AND source = 'debt' AND voided_at IS NULL AND review_status IN ('pending', 'disputed')`,

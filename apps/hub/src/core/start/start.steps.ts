@@ -26,10 +26,11 @@ export function registerStart(p: StartPart): void {
 const CASHIER: StartRule = {
   key: 'cashier',
   title: 'Добавьте того, кто принимает деньги',
-  hint: 'Владелец смотрит и управляет, а продаёт и ведёт кассу кассир или администратор — так видно, кто что сделал. Работаете одни? Заведите себе второй вход с ролью «Администратор».',
+  hint: 'Владелец смотрит и управляет, а продаёт и ведёт кассу кассир или администратор — так видно, кто что сделал. Работаете одни? Включите «Я сам работаю за кассой» — второй вход не понадобится.',
   to: '/staff',
   action: 'Добавить сотрудника',
-  done: `EXISTS (SELECT 1 FROM users WHERE business_id = app_business_id() AND is_active AND role IN ('admin', 'operator'))`,
+  done: `EXISTS (SELECT 1 FROM users WHERE business_id = app_business_id() AND is_active AND role IN ('admin', 'operator'))
+         OR EXISTS (SELECT 1 FROM business_settings WHERE business_id = app_business_id() AND owner_works)`,
 };
 const FIRST: StartRule = {
   key: 'first',
@@ -41,7 +42,10 @@ const FIRST: StartRule = {
 /** Шаги до первых денег. Деньги уже были — бизнес работает, и подсказки ему ни к чему: пусто */
 export async function startSteps(user: AuthUser): Promise<StartStep[]> {
   const mine = parts.filter((p) => (user.modules as readonly string[]).includes(p.module));
-  const rules = [...mine.flatMap((p) => p.steps), CASHIER, mine.find((p) => p.first)?.first ?? FIRST];
+  // Переключатель «Я сам работаю за кассой» — только у владельца
+  const cashier = user.role === 'owner' ? { ...CASHIER, alt: { to: '/settings?tab=business', action: 'Я работаю один' } } : CASHIER;
+  const first = user.ownerWorks ? { ...FIRST, hint: 'Нажмите «Открыть смену» здесь, на пульте, дальше — продажа. Деньги сразу появятся тут же.' } : FIRST;
+  const rules = [...mine.flatMap((p) => p.steps), cashier, mine.find((p) => p.first)?.first ?? first];
   const { rows } = await query<{ done: boolean[] }>(`SELECT ARRAY[${rules.map((r) => r.done).join(', ')}] AS done`);
   const { done } = rows[0];
   return done.at(-1) ? [] : rules.map((r, i) => ({ ...r, done: done[i] }));

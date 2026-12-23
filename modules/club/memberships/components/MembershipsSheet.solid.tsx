@@ -81,13 +81,13 @@ function SellSheet(props: { onClose: () => void; onDone: () => void }) {
  * Живые данные (темы memberships, sessions): абонемент, проданный на другой кассе, и списанные при оплате часы — сразу.
  */
 export default function MembershipsSheet(props: { onClose: () => void }) {
-  const { can, user } = useAuth();
+  const { can, watches } = useAuth();
   const confirm = useConfirm();
   const { run } = useAction();
   const [q, setQ] = createSignal('');
   const data = createLiveQuery({ source: q, fetch: (text) => rpc.club.memberships.list({ q: text }), topics: ['memberships', 'sessions'] });
   const [selling, setSelling] = createSignal(false);
-  const seller = () => can('session.close') && user()?.role !== 'owner';
+  const seller = () => can('session.close') && !watches();
   const list = () => data.data() ?? [];
 
   const cancel = async (m: Membership) => {

@@ -42,7 +42,7 @@ export default function StationCard(props: {
   onBar: (s: Station) => void;
   onPause: (s: Station) => void;
 }) {
-  const { can, user, hasModule } = useAuth();
+  const { can, hasModule, watches } = useAuth();
   const toast = useToast();
   const summary = useSummary();
   const narrow = createMediaQuery('(max-width: 559px)');
@@ -71,7 +71,7 @@ export default function StationCard(props: {
         const s = () => a()!;
         const state = (): State => (l().paused ? 'paused' : l().timeUp ? 'up' : l().warn ? 'warn' : 'busy');
         const limited = () => l().remainingSeconds !== null;
-        const isOwner = () => user()?.role === 'owner';
+        const isOwner = () => watches();
         const canPause = () => !isOwner() && (can('session.start') || can('session.close'));
         /** Сколько клиент ещё должен доплатить: итог минус предоплата и долг */
         const left = () => Math.max(0, l().totalAmount - s().paidAmount - s().debtAmount);

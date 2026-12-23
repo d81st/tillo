@@ -52,7 +52,7 @@ export default function StationBoard(props: {
   const now = () => (busy() ? fast() : slow());
   const summary = useSummary();
   const refreshSummary = useSummaryRefresh();
-  const { can, user } = useAuth();
+  const { can, watches } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
   const { run } = useAction();
@@ -141,7 +141,7 @@ export default function StationBoard(props: {
             bookings={summary()?.bookings?.upcoming ?? []}
             mode={m().mode}
             heat={m().heat}
-            canMove={can('session.start') && user()?.role !== 'owner'}
+            canMove={can('session.start') && !watches()}
             onOpen={openStation}
             onMove={moveSession}
           />

@@ -171,7 +171,8 @@ export async function closeShift(b: CloseShiftInput, user: AuthUser) {
 }
 
 /** Принять сданную смену: другой человек, не тот, кто её вёл */
-export async function confirmShift(id: number, b: Omit<ConfirmShiftInput, 'id'>, userId: number) {
+export async function confirmShift(id: number, b: Omit<ConfirmShiftInput, 'id'>, user: AuthUser) {
+  const userId = user.id;
   await withTx(async (client) => {
     const cur = await client.query(
       `SELECT status, cash_actual, cash_expected, note, opened_by, closed_by FROM shifts WHERE id = $1 FOR UPDATE`,
@@ -182,8 +183,8 @@ export async function confirmShift(id: number, b: Omit<ConfirmShiftInput, 'id'>,
     if (s.status === 'open') throw new HttpError(409, 'Смена ещё открыта');
     // Принятая смена окончательна: её деньги уже сверены
     if (s.status === 'confirmed') throw new HttpError(409, 'Смена уже принята', 'SHIFT_CONFIRMED');
-    // «Четыре глаза»: свою смену принимает другой человек
-    if (s.opened_by === userId || s.closed_by === userId) {
+    // «Четыре глаза»: свою смену принимает другой человек. Владелец сам за кассой — над ним никого, иначе смена не принялась бы никогда
+    if (!user.ownerWorks && (s.opened_by === userId || s.closed_by === userId)) {
       throw new HttpError(403, 'Свою смену принимает другой человек', 'OWN_SHIFT');
     }
     const cashActual = b.cashActual ?? (s.cash_actual === null ? null : num(s.cash_actual));

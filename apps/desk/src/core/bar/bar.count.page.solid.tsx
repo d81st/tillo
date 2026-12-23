@@ -90,14 +90,14 @@ function StartSheet(props: { separate: boolean; categories: string[]; onClose: (
 
 /** Список ревизий: открытые сверху, у проведённых — недостача и излишек. Ревизию, начатую на другом телефоне, видно сразу */
 function CountList(props: { onOpen: (id: number) => void; bindRefresh: (fn: () => Promise<void>) => void }) {
-  const { user, can } = useAuth();
+  const { can, watches } = useAuth();
   const counts = createLiveQuery({ fetch: () => rpc.products.counts.list(), topics: ['products'], pollMs: 30000 });
   const products = createLiveQuery(productsList);
   const settings = createLiveQuery(businessSettings);
   props.bindRefresh(() => counts.refresh());
   const [starting, setStarting] = createSignal(false);
   // Владелец товар не двигает — ревизии смотрит, но не начинает
-  const counter = () => user()?.role !== 'owner' && (can('bar.sell') || can('bar.manage'));
+  const counter = () => !watches() && (can('bar.sell') || can('bar.manage'));
   const categories = createMemo(() =>
     [...new Set((products.data() ?? []).filter((p) => p.trackStock && !p.recipe).map((p) => p.category).filter(Boolean))].sort((a, b) => a.localeCompare(b, 'ru')),
   );
@@ -180,7 +180,7 @@ type Filter = 'all' | 'todo' | 'diff';
  * на другом устройстве — поля закрываются сами.
  */
 function CountView(props: { id: number; onBack: () => void; bindRefresh: (fn: () => Promise<void>) => void }) {
-  const { user, can } = useAuth();
+  const { user, can, watches } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const { run, pending } = useAction();
@@ -193,8 +193,8 @@ function CountView(props: { id: number; onBack: () => void; bindRefresh: (fn: ()
   const c = data.data;
   const rows = () => c()?.items ?? [];
   const open = () => c()?.status === 'open';
-  const editable = () => open() && user()?.role !== 'owner' && (can('bar.sell') || can('bar.manage'));
-  const approver = () => open() && user()?.role !== 'owner' && can('bar.manage');
+  const editable = () => open() && !watches() && (can('bar.sell') || can('bar.manage'));
+  const approver = () => open() && !watches() && can('bar.manage');
 
   const counted = createMemo(() => rows().filter((r) => r.countedQty !== null));
   const diffs = createMemo(() => rows().filter((r) => (itemDiff(r) ?? 0) !== 0));

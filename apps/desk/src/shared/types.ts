@@ -24,6 +24,8 @@ export interface User {
   fullName: string;
   role: Role;
   permissions: Permission[];
+  /** Владелец сам работает за кассой (настройка бизнеса) */
+  ownerWorks?: boolean;
   discountLimitPct: number;
   writeoffLimit: number | null;
   /** У администратора системы клуба нет */

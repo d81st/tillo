@@ -35,7 +35,7 @@ import { businessSettings } from '../settings/settings.data';
 export default function BarPage() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { user, can, hasModule } = useAuth();
+  const { user, can, hasModule, watches: watcher } = useAuth();
   const desktop = createMediaQuery('(min-width: 1024px)');
   const refreshSummary = useSummaryRefresh();
   const confirm = useConfirm();
@@ -64,8 +64,6 @@ export default function BarPage() {
   const [returning, setReturning] = createSignal<number | true | null>(null);
   const [suppliersOpen, setSuppliersOpen] = createSignal(false);
   const refunder = () => can('sales.refund');
-  // Владелец товар не двигает и возвраты не оформляет — только смотрит историю
-  const watcher = () => user()?.role === 'owner';
   const seesSuppliers = () => can('bar.manage') || can('expenses.manage') || can('reports.view');
   const shop = () => user()?.industry === 'shop';
   const seller = () => can('bar.sell');

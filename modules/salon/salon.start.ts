@@ -15,7 +15,7 @@ export const salonStart: StartPart = {
     {
       key: 'master',
       title: 'Отметьте мастеров',
-      hint: 'Мастер — это сотрудник с ролью «Мастер» или с переключателем «Работает мастером». Стрижёте сами? Включите его у своего второго входа.',
+      hint: 'Мастер — это сотрудник с ролью «Мастер» или с переключателем «Работает мастером». Стрижёте сами? Включите его в своей карточке.',
       to: '/staff',
       action: 'Добавить мастера',
       done: `EXISTS (SELECT 1 FROM users WHERE business_id = app_business_id() AND is_active AND is_master)`,

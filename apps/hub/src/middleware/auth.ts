@@ -15,6 +15,8 @@ export interface AuthUser {
   permissions: Permission[];
   discountLimitPct: number;
   writeoffLimit: number;
+  /** Владелец сам работает за кассой (настройка бизнеса): права администратора в придачу к своим. У остальных — false */
+  ownerWorks: boolean;
   /** Клуб сотрудника; у суперадмина — null */
   businessId: number | null;
   businessName: string | null;
@@ -63,6 +65,7 @@ interface UserRow {
   industry: string | null;
   account_id: number;
   idle_logout_min: number | null;
+  owner_works: boolean | null;
   session_epoch: number;
   billing_free: boolean | null;
   trial_until: Date | null;
@@ -92,7 +95,7 @@ async function loadAuthUserOnce(id: number): Promise<AuthUser | null> {
     query<UserRow>(
       `SELECT u.id, u.username, u.full_name, u.role, u.is_active, u.permissions, u.discount_limit_pct, u.writeoff_limit,
               u.business_id, c.name AS business_name, c.status AS business_status, a.must_change_password, u.last_seen_at,
-              bs.modules, bs.onboarding_done, bs.industry, bs.idle_logout_min, a.id AS account_id,
+              bs.modules, bs.onboarding_done, bs.industry, bs.idle_logout_min, bs.owner_works, a.id AS account_id,
               a.session_epoch, c.billing_free, c.trial_until, c.paid_until, bp.name AS plan_name, ps.grace_days
        FROM users u LEFT JOIN businesses c ON c.id = u.business_id
        LEFT JOIN business_settings bs ON bs.business_id = u.business_id
@@ -106,12 +109,14 @@ async function loadAuthUserOnce(id: number): Promise<AuthUser | null> {
   );
   const r = rows[0];
   if (!r || !r.is_active) return null;
+  const ownerWorks = r.role === 'owner' && !!r.owner_works;
   return {
     id: r.id,
     username: r.username,
     fullName: r.full_name,
     role: r.role,
-    permissions: effectivePermissions(r.role, r.permissions),
+    permissions: effectivePermissions(r.role, r.permissions, ownerWorks),
+    ownerWorks,
     discountLimitPct: r.role === 'owner' ? 100 : r.discount_limit_pct,
     writeoffLimit: r.role === 'owner' ? Number.MAX_SAFE_INTEGER : Number(r.writeoff_limit),
     businessId: r.business_id,
@@ -238,6 +243,9 @@ export function seesShiftMoney(user: AuthUser | undefined): boolean {
 export function assertPerm(user: AuthUser | undefined, perm: Permission, message?: string) {
   if (!can(user, perm)) throw new HttpError(403, message ?? 'Недостаточно прав для этого действия', 'FORBIDDEN');
 }
+
+/** Владелец-наблюдатель: в работу смены не вмешивается, руками ничего не двигает. Включил «Я сам работаю за кассой» — уже нет */
+export const watches = (user: Pick<AuthUser, 'role' | 'ownerWorks'>): boolean => user.role === 'owner' && !user.ownerWorks;
 
 export function isManager(user: AuthUser | undefined): boolean {
   return !!user && (user.role === 'owner' || user.role === 'admin');

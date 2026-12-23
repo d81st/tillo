@@ -1,4 +1,4 @@
-import { type AuthUser, type Db, HttpError } from '@hub/kit';
+import { type AuthUser, type Db, HttpError, watches } from '@hub/kit';
 import type { StationForRate } from './sessions.rates.js';
 import {
   SESSION_COLS,
@@ -10,7 +10,7 @@ import {
 
 /** Владелец не ведёт сессии — запуск, оплату, паузу и остановку делают сотрудники смены */
 export function notOwner(user: AuthUser): void {
-  if (user.role === 'owner') throw new HttpError(403, 'Владелец не ведёт игры — это делают администратор и кассиры смены', 'OWNER_NO_SESSIONS');
+  if (watches(user)) throw new HttpError(403, 'Владелец не ведёт игры — это делают администратор и кассиры смены', 'OWNER_NO_SESSIONS');
 }
 
 export async function loadStation(db: Db, stationId: number, lock = false) {

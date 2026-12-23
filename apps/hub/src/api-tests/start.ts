@@ -12,7 +12,7 @@ export default function startTests() {
       const steps = await t.owner.start.steps();
       assert.deepEqual(steps.map((s) => [s.key, s.done]), [...keys.map((k) => [k, false]), ['cashier', true], ['first', false]], industry);
       // Наружу — только то, что показать: условия базы остаются на сервере
-      for (const s of steps) assert.ok(Object.keys(s).every((k) => ['key', 'title', 'hint', 'to', 'action', 'done'].includes(k)) && typeof s.done === 'boolean');
+      for (const s of steps) assert.ok(Object.keys(s).every((k) => ['key', 'title', 'hint', 'to', 'action', 'alt', 'done'].includes(k)) && typeof s.done === 'boolean');
     }
     const t = await newBusiness(['bar', 'shifts', 'salon'], 'salon');
     const done = async () => (await t.owner.start.steps()).filter((s) => s.done).map((s) => s.key);

@@ -32,7 +32,7 @@ import { SESSION_TOPICS } from '../stations.data';
  * перечитывало сессию раз в 15 секунд. Сессию закрыли на другом устройстве — окно говорит об этом.
  */
 export default function SessionSheet(props: { sessionId: number; seed?: ActiveSession | null; stations: Station[]; onClose: () => void; onFinish: (s: SessionDetail) => void; onChanged: () => void }) {
-  const { user, can, hasModule } = useAuth();
+  const { user, can, hasModule, watches } = useAuth();
   const confirm = useConfirm();
   const toast = useToast();
   const { run, pending } = useAction();
@@ -91,7 +91,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
           const toPay = () => Math.max(0, live().totalAmount - s().paidAmount - s().debtAmount);
           const canRemoveSale = (createdBy: number, createdAt: string) => can('session.void') || (can('bar.sell') && createdBy === user()?.id && Date.now() - new Date(createdAt).getTime() <= 5 * 60 * 1000);
           // Владелец не ведёт сессии: экран только для просмотра
-          const isOwner = () => user()?.role === 'owner';
+          const isOwner = () => watches();
           const menu = (): MenuItem[] => {
             const out: MenuItem[] = [];
             if (limited() && can('session.start') && !isOwner()) {

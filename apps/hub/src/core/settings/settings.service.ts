@@ -2,6 +2,8 @@ import { assertDirectionsFit, assertModuleDeps, type ModuleKey } from '../lib/mo
 import { pool, query } from '../../db/pool.js';
 import { HttpError } from '../../middleware/errors.js';
 import { audit } from '../lib/audit.js';
+import { withTx } from '../lib/db.js';
+import { getOpenShift } from '../lib/shift.js';
 import { getSettings } from '../lib/settings.js';
 import { normalizePhone } from '../lib/phone.js';
 import { config } from '../../config.js';
@@ -166,4 +168,18 @@ export async function completeOnboarding(b: OnboardingInput, user: AuthUser) {
   await query('UPDATE businesses SET name = $1 WHERE id = app_business_id()', [b.name]);
   await audit(pool, user.id, 'settings.onboarding', 'business', user.businessId, null, { name: b.name, modules: next, industry: b.industry });
   return ({ ok: true });
+}
+
+export async function setOwnerWorks(on: boolean, user: AuthUser) {
+  return withTx(async (client) => {
+    const { rows } = await client.query<{ owner_works: boolean }>('SELECT owner_works FROM business_settings WHERE business_id = app_business_id() FOR UPDATE');
+    if (!rows[0] || rows[0].owner_works === on) return { ownerWorks: on };
+    // Без прав кассира свою открытую смену он уже не сдаст, а работает он, скорее всего, один
+    if (!on && (await getOpenShift(client))?.opened_by === user.id) {
+      throw new HttpError(409, 'У вас открыта смена — сначала сдайте её', 'SHIFT_OPEN');
+    }
+    await client.query('UPDATE business_settings SET owner_works = $1, updated_at = now() WHERE business_id = app_business_id()', [on]);
+    await audit(client, user.id, 'settings.owner_works', 'business', user.businessId, { on: !on }, { on });
+    return { ownerWorks: on };
+  });
 }

@@ -34,7 +34,6 @@ export interface BusinessSettings {
   /** Чек-листы открытия и закрытия смены: пункты задаёт владелец */
   checklistOpen: string[];
   checklistClose: string[];
-  /** Владелец сам работает за кассой: открывает смену, продаёт, принимает оплату */
   /** Автовыход сотрудников при простое, минут; 0 — выключен */
   idleLogoutMin: IdleLogoutMin;
 }

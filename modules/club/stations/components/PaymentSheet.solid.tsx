@@ -65,7 +65,7 @@ function discountFromPercent(base: number, pct: number) {
  * раньше счёт был таким, каким его загрузили при открытии.
  */
 export default function PaymentSheet(props: { sessionId: number; stationName: string; seed?: (ActiveSession & { barSales?: BarSale[] }) | null; onClose: () => void; onDone: () => void }) {
-  const { user, can, hasModule } = useAuth();
+  const { user, can, hasModule, watches } = useAuth();
   const { run, pending } = useAction();
   const q = createLiveQuery({ fetch: () => rpc.club.sessions.preview({ id: props.sessionId }), topics: SESSION_TOPICS });
   if (props.seed) q.setData(seedPreview(props.seed));
@@ -94,7 +94,7 @@ export default function PaymentSheet(props: { sessionId: number; stationName: st
 
   const isManager = () => user()?.role === 'owner' || user()?.role === 'admin';
   // Владелец закрывает сессию только как аварийную остановку — с обязательной причиной
-  const emergency = () => user()?.role === 'owner';
+  const emergency = () => watches();
   const form = useFormError(() => [['emergencyReason', emergency() && emergencyReason().trim().length < 3 && 'Укажите причину остановки — минимум 3 символа']]);
   const title = () => `${emergency() ? 'Аварийная остановка' : 'Оплата'} — ${props.stationName}`;
 

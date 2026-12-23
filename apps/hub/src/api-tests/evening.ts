@@ -31,6 +31,10 @@ export async function evening(seed: number, batches: number): Promise<{ done: Re
   await t.owner.settings.saveBusiness({ name: 'Вечер', phone: '', address: '', openTime: '10:00', closeTime: '02:00', creditLimitNormal: 1_000_000_000, creditLimitReliable: 1_000_000_000 });
   await t.owner.loyalty.saveSettings({ on: true, earnPct: 7, maxRedeemPct: 40 });
   const tills: Rpc[] = [t.a, t.b, t.admin];
+  if (seed % 2 === 0) {
+    await t.owner.settings.ownerWorks({ on: true });
+    tills.push(t.owner);
+  }
   const products: Array<{ id: number; price: number }> = [];
   const stock = new Map<number, number>();
   for (const price of [3_333, 10_000, 17_750, 999]) {

@@ -31,6 +31,7 @@ import apiKeyTests from './api-tests/api-keys.js';
 import brandTests from './api-tests/brand.js';
 import moneyTests from './api-tests/money.js';
 import startTests from './api-tests/start.js';
+import ownerWorksTests from './api-tests/ownerworks.js';
 import securityTests from './api-tests/security.js';
 
 describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () => {
@@ -57,6 +58,7 @@ describe('API', { skip: !TEST_DB && 'TEST_DATABASE_URL не задан' }, () =>
   apiKeyTests();
   moneyTests();
   startTests();
+  ownerWorksTests();
   securityTests();
   runTests();
 });

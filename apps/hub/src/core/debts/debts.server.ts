@@ -75,9 +75,9 @@ export const debtsFns = {
     .input(z.object({ status: z.enum(['open', 'approved']).default('open') }))
     .handler(async ({ input }) => isoDates(await listApprovals(input.status))),
   /** Утвердить погашение */
-  approve: approve.input(approvePaymentsSchema).handler(({ input, context }) => approvePayments(input.paymentIds, context.user.id)),
+  approve: approve.input(approvePaymentsSchema).handler(({ input, context }) => approvePayments(input.paymentIds, context.user)),
   /** Оспорить погашение */
   dispute: approve
     .input(disputePaymentSchema.extend({ id }))
-    .handler(({ input, context }) => disputePayment(input.id, input.note, context.user.id)),
+    .handler(({ input, context }) => disputePayment(input.id, input.note, context.user)),
 };

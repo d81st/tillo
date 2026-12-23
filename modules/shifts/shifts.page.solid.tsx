@@ -77,7 +77,7 @@ export default function ShiftPage() {
   const past = createMemo(() => (history.data() ?? []).filter((r) => r.status !== 'open'));
   const confirmRow = () => past().find((r) => r.id === confirmId());
   // Принятая смена окончательна; свою смену принимает другой человек
-  const canConfirm = (r: ShiftListRow) => can('shift.confirm') && r.status !== 'confirmed' && r.openedById !== user()?.id && r.closedById !== user()?.id;
+  const canConfirm = (r: ShiftListRow) => can('shift.confirm') && r.status !== 'confirmed' && (!!user()?.ownerWorks || (r.openedById !== user()?.id && r.closedById !== user()?.id));
   const statusBadge = (r: ShiftListRow) => (r.status === 'confirmed' ? <Badge tone="success">подтверждена</Badge> : <Badge tone="warning">ждёт подтверждения</Badge>);
   const kv = (k: string, v: JSX.Element) => (
     <>

@@ -52,7 +52,7 @@ export default function shopTests() {
       }
       const list = await rpc().products.receipts.list();
       assert.ok(list.some((x: any) => x.supplier === 'ООО Напитки' && x.items.length === 2 && x.itemsCount === 2));
-      // Владелец за кассой не работает: старый переключатель «сам за кассой» больше ничего не включает
+      // Настройки бизнеса меняет и администратор, поэтому «сам за кассой» через них не включить — только settings.ownerWorks (ownerworks.ts)
       assert.equal((await rpc(owner).auth.me()).permissions.includes('bar.sell'), false);
       await rpc(owner).settings.saveBusiness({ ...biz, industry: 'shop', ownerWorks: true } as never);
       const ownerNow = await rpc(owner).auth.me();

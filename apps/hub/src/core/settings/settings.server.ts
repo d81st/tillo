@@ -5,7 +5,7 @@ import { isoDates } from '../lib/iso.js';
 import { planSchema, packageSchema } from './settings.rates.schema.js';
 import { listRatePlans, createRatePlan, updateRatePlan, removeRatePlan, listPackages, createPackage, updatePackage, removePackage } from './settings.rates.service.js';
 import { businessSchema, modulesBodySchema, onboardingSchema } from './settings.schema.js';
-import { getBusinessSettings, updateBusinessSettings, updateModules, completeOnboarding } from './settings.service.js';
+import { getBusinessSettings, updateBusinessSettings, updateModules, completeOnboarding, setOwnerWorks } from './settings.service.js';
 
 const id = z.number().int().positive();
 const settings = fn.meta({ live: ['settings'] });
@@ -18,6 +18,15 @@ const ratesManage = rates.meta({ perms: ['stations.manage'] });
 export const settingsFns = {
   business: settings.route({ method: 'GET' }).handler(async () => isoDates(await getBusinessSettings())),
   saveBusiness: manage.input(businessSchema).handler(({ input, context }) => updateBusinessSettings(input, context.user)),
+  /** «Я сам работаю за кассой»: владельцу — права администратора в придачу к своим. Решает только он сам */
+  ownerWorks: settings
+    .meta({
+      guard: (u) => {
+        if (u.role !== 'owner') throw new HttpError(403, 'Работать ли за кассой самому, решает владелец', 'FORBIDDEN');
+      },
+    })
+    .input(z.object({ on: z.boolean() }))
+    .handler(({ input, context }) => setOwnerWorks(input.on, context.user)),
   saveModules: manage.input(modulesBodySchema).handler(({ input, context }) => updateModules(input.modules, context.user)),
   /** Окно первого входа владельца: название клуба и модули */
   onboarding: settings

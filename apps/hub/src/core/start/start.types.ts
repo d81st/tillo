@@ -7,5 +7,7 @@ export interface StartStep {
   /** Куда ведёт кнопка и как она называется; нет — делается не здесь (под входом кассира) */
   to?: string;
   action?: string;
+  /** Второй путь к тому же («работаю один») */
+  alt?: { to: string; action: string };
   done: boolean;
 }

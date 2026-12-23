@@ -195,6 +195,8 @@ export async function userPayload(u: AuthUser) {
     fullName: u.fullName,
     role: u.role,
     permissions: u.permissions,
+    /** Владелец сам работает за кассой */
+    ownerWorks: u.ownerWorks,
     discountLimitPct: u.discountLimitPct,
     writeoffLimit: u.role === 'owner' || u.role === 'superadmin' ? null : u.writeoffLimit,
     businessId: u.businessId,

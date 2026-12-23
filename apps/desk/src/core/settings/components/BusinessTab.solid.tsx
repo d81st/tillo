@@ -10,7 +10,7 @@ import { useSummaryRefresh } from '../../../solid/shared/summary';
 import { Icon } from '../../../solid/shared/icons.solid';
 import TimePicker from '../../../solid/shared/TimePicker.solid';
 import { Card, CardTitle, Input, Textarea } from '../../../solid/components/ui/parts.solid';
-import { Field, MoneyInput, NumberStepper, Segmented, Skeleton, Switch, formRow, formStack, useConfirm, useToast } from '../../../solid/shared/ui';
+import { Field, MoneyInput, NumberStepper, Segmented, Skeleton, Switch, formRow, formStack, useAction, useConfirm, useToast } from '../../../solid/shared/ui';
 import LoyaltySettingsCard from '../../loyalty/components/LoyaltySettingsCard.solid';
 import TrustSettingsCard from '../../trust/components/TrustSettingsCard.solid';
 import NumberingSettingsCard from '../../numbering/components/NumberingSettingsCard.solid';
@@ -75,7 +75,8 @@ function businessErrors(f: Form, withDebts: boolean, withShifts: boolean): Recor
  * нет несохранённых правок.
  */
 function BusinessCards() {
-  const { can, hasModule } = useAuth();
+  const { user, can, hasModule, reloadUser } = useAuth();
+  const works = useAction();
   const toast = useToast();
   const confirm = useConfirm();
   const refreshSummary = useSummaryRefresh();
@@ -186,7 +187,19 @@ function BusinessCards() {
                   {workHours()} Часовой пояс: {s().timezone ?? 'Asia/Tashkent'}.
                 </div>
               </Show>
-              {/* Владелец за кассой не работает: кассу ведут администратор и кассиры, владелец проверяет */}
+              {/* Обычно кассу ведут администратор и кассиры, а владелец проверяет. Одиночке второй вход только мешает */}
+              <Show when={user()?.role === 'owner'}>
+                <Switch
+                  checked={!!user()?.ownerWorks}
+                  disabled={works.pending()}
+                  onChange={async (on) => {
+                    const r = await works.run(() => rpc.settings.ownerWorks({ on }), { success: on ? 'Теперь вы можете открыть смену и продавать' : 'Кассу ведут сотрудники' });
+                    if (r) await reloadUser();
+                  }}
+                  label="Я сам работаю за кассой"
+                  description="Открывать смену, продавать и принимать оплату под своим входом. Для тех, кто работает один: свою смену и погашения долгов вы тогда принимаете сами. Есть кассир — лучше не включать: по журналу видно, кто взял деньги"
+                />
+              </Show>
               <Show when={hasModule('bar')}>
                 <Switch
                   checked={s().separateWarehouse}
@@ -293,7 +306,7 @@ function BusinessCards() {
                       rows={4}
                       value={f().clOpen}
                       disabled={!editable()}
-                      placeholder={'Включить свет и кондиционер\nПроверить джойстики\nПересчитать кассу'}
+                      placeholder={'Включить свет и кондиционер\nПроверить оборудование\nПересчитать кассу'}
                       onInput={(e) => a.set({ clOpen: e.currentTarget.value })}
                     />
                   </Field>
@@ -302,7 +315,7 @@ function BusinessCards() {
                       rows={4}
                       value={f().clClose}
                       disabled={!editable()}
-                      placeholder={'Выключить приставки\nУбрать зал\nЗакрыть окна'}
+                      placeholder={'Выключить технику\nУбрать зал\nЗакрыть окна'}
                       onInput={(e) => a.set({ clClose: e.currentTarget.value })}
                     />
                   </Field>

@@ -41,7 +41,7 @@ export const shiftsFns = {
   confirm: shifts
     .meta({ perms: ['shift.confirm'] })
     .input(confirmShiftSchema)
-    .handler(({ input: { id, ...rest }, context }) => confirmShift(id, rest, context.user.id)),
+    .handler(({ input: { id, ...rest }, context }) => confirmShift(id, rest, context.user)),
 
   /** История смен: управляющему — все, кассиру и оператору — только свои */
   list: shifts
