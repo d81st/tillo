@@ -13,7 +13,7 @@ import { Link } from '@/solid/shared/Link.solid';
 import { useNavigate } from '@/solid/shared/router';
 import { usePageRefresh } from '@/solid/shared/summary';
 import { Input, NativeSelect, Textarea } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Menu, SearchBox, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError, type MenuItem } from '@/solid/shared/ui';
+import { Busy, Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Menu, SearchBox, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError, type MenuItem } from '@/solid/shared/ui';
 import { OwnerNameField, PlateField, VinField } from './case/fields.solid';
 import ExpertsSheet from './ExpertsSheet.solid';
 import { EXPERTISE_STATUS_LABELS, EXPERT_STATUSES, type ExpertiseCase, type ExpertiseStatus } from './expertise.types';
@@ -85,102 +85,104 @@ export default function ExpertisePage() {
       <Show when={data.error()}>
         <ErrorState message={data.error()} onRetry={data.refresh} />
       </Show>
-      <Show
-        when={data.data()}
-        fallback={
-          <div class="mt-3">
-            <Skeleton card lines={4} />
-          </div>
-        }
-      >
-        {(d) => (
-          <>
-            <div class="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-muted-foreground">
-              <span>
-                В работе: <b class="text-foreground">{d().open}</b>
-              </span>
-              <span>
-                Готово к выдаче: <b class="text-foreground">{d().ready}</b>
-              </span>
-              <Show when={!d().mineOnly}>
+      <Busy on={data.changing()}>
+        <Show
+          when={data.data()}
+          fallback={
+            <div class="mt-3">
+              <Skeleton card lines={4} />
+            </div>
+          }
+        >
+          {(d) => (
+            <>
+              <div class="mt-3 flex flex-wrap items-baseline gap-x-4 gap-y-1 text-muted-foreground">
                 <span>
-                  К оплате: <b class="text-foreground tabular-nums">{formatUZS(d().unpaid)}</b>
+                  В работе: <b class="text-foreground">{d().open}</b>
                 </span>
-              </Show>
-            </div>
-            <Show when={!d().mineOnly && d().byExpert.length > 0}>
-              <details class="mt-1 text-[13px] text-muted-foreground">
-                <summary class="min-h-10 lg:min-h-9 cursor-pointer py-1.5">По экспертам</summary>
-                <div class="flex flex-col gap-0.5 pb-1">
-                  <For each={d().byExpert}>
-                    {(x) => (
-                      <div>
-                        <b class="text-foreground">{x.name}</b> — в работе {x.open}, выдано в этом месяце {x.issuedMonth}
-                      </div>
-                    )}
-                  </For>
-                </div>
-              </details>
-            </Show>
-            <div class={cardList}>
-              <Show when={d().cases.length > 0} fallback={<EmptyState icon="inbox" title={d().mineOnly ? 'Вам пока не назначено дел' : 'Дел нет'} text={manage() ? 'Примите первое дело кнопкой «+ Дело».' : undefined} />}>
-                <For each={d().cases}>
-                  {(c) => {
-                    const left = () => c.fee - c.settled;
-                    return (
-                      <div {...cardItem()}>
-                        <div class={itemMain}>
-                          <div class={itemTitle}>
-                            <Link to={`/expertise/${c.id}`} class="text-inherit no-underline hover:underline">
-                              {c.carModel}
-                              {c.carYear ? `, ${c.carYear}` : ''}
-                              {c.plate ? ` · ${c.plate}` : ''}
-                            </Link>
-                          </div>
-                          <div class={itemSub}>
-                            {c.number ? `№ ${c.number} · ` : ''}
-                            {c.customerName ? `${c.customerName}${c.customerPhone ? ` · ${formatPhone(c.customerPhone)}` : ''} · ` : ''}
-                            {c.purpose ? `${c.purpose} · ` : ''}
-                            {formatDate(c.receivedOn)}
-                            {c.expertName ? ` · эксперт ${c.expertName}` : ''}
-                          </div>
+                <span>
+                  Готово к выдаче: <b class="text-foreground">{d().ready}</b>
+                </span>
+                <Show when={!d().mineOnly}>
+                  <span>
+                    К оплате: <b class="text-foreground tabular-nums">{formatUZS(d().unpaid)}</b>
+                  </span>
+                </Show>
+              </div>
+              <Show when={!d().mineOnly && d().byExpert.length > 0}>
+                <details class="mt-1 text-[13px] text-muted-foreground">
+                  <summary class="min-h-10 lg:min-h-9 cursor-pointer py-1.5">По экспертам</summary>
+                  <div class="flex flex-col gap-0.5 pb-1">
+                    <For each={d().byExpert}>
+                      {(x) => (
+                        <div>
+                          <b class="text-foreground">{x.name}</b> — в работе {x.open}, выдано в этом месяце {x.issuedMonth}
                         </div>
-                        <div class={itemSide}>
-                          <Show when={!d().mineOnly}>
-                            <b class="tabular-nums">{formatUZS(c.fee)}</b>
+                      )}
+                    </For>
+                  </div>
+                </details>
+              </Show>
+              <div class={cardList}>
+                <Show when={d().cases.length > 0} fallback={<EmptyState icon="inbox" title={d().mineOnly ? 'Вам пока не назначено дел' : 'Дел нет'} text={manage() ? 'Примите первое дело кнопкой «+ Дело».' : undefined} />}>
+                  <For each={d().cases}>
+                    {(c) => {
+                      const left = () => c.fee - c.settled;
+                      return (
+                        <div {...cardItem()}>
+                          <div class={itemMain}>
+                            <div class={itemTitle}>
+                              <Link to={`/expertise/${c.id}`} class="text-inherit no-underline hover:underline">
+                                {c.carModel}
+                                {c.carYear ? `, ${c.carYear}` : ''}
+                                {c.plate ? ` · ${c.plate}` : ''}
+                              </Link>
+                            </div>
+                            <div class={itemSub}>
+                              {c.number ? `№ ${c.number} · ` : ''}
+                              {c.customerName ? `${c.customerName}${c.customerPhone ? ` · ${formatPhone(c.customerPhone)}` : ''} · ` : ''}
+                              {c.purpose ? `${c.purpose} · ` : ''}
+                              {formatDate(c.receivedOn)}
+                              {c.expertName ? ` · эксперт ${c.expertName}` : ''}
+                            </div>
+                          </div>
+                          <div class={itemSide}>
+                            <Show when={!d().mineOnly}>
+                              <b class="tabular-nums">{formatUZS(c.fee)}</b>
+                            </Show>
+                            <div class="flex flex-wrap items-center justify-end gap-1.5">
+                              <Badge tone={TONES[c.status]}>{EXPERTISE_STATUS_LABELS[c.status]}</Badge>
+                              <Show when={c.missingCount !== undefined}>
+                                <Show when={c.missingCount === 0} fallback={<Badge tone="neutral">не заполнено: {c.missingCount}</Badge>}>
+                                  <Badge tone="success">заполнено</Badge>
+                                </Show>
+                              </Show>
+                              <Show when={c.editedAfterIssue} fallback={<Show when={c.conclusionIssued}><Badge tone="neutral">заключение скачано</Badge></Show>}>
+                                <Badge tone="warning">изменено после скачивания</Badge>
+                              </Show>
+                              <Show when={!d().mineOnly && c.status !== 'cancelled'}>
+                                <Show when={left() > 0} fallback={<Show when={c.fee > 0}><Badge tone="success">оплачено</Badge></Show>}>
+                                  <Badge tone="warning">осталось {formatUZS(left())}</Badge>
+                                </Show>
+                              </Show>
+                            </div>
+                          </div>
+                          <Show when={payRight() && c.status !== 'cancelled' && left() > 0}>
+                            <Button size="sm" onClick={() => setPayFor(c)}>
+                              Оплата
+                            </Button>
                           </Show>
-                          <div class="flex flex-wrap items-center justify-end gap-1.5">
-                            <Badge tone={TONES[c.status]}>{EXPERTISE_STATUS_LABELS[c.status]}</Badge>
-                            <Show when={c.missingCount !== undefined}>
-                              <Show when={c.missingCount === 0} fallback={<Badge tone="neutral">не заполнено: {c.missingCount}</Badge>}>
-                                <Badge tone="success">заполнено</Badge>
-                              </Show>
-                            </Show>
-                            <Show when={c.editedAfterIssue} fallback={<Show when={c.conclusionIssued}><Badge tone="neutral">заключение скачано</Badge></Show>}>
-                              <Badge tone="warning">изменено после скачивания</Badge>
-                            </Show>
-                            <Show when={!d().mineOnly && c.status !== 'cancelled'}>
-                              <Show when={left() > 0} fallback={<Show when={c.fee > 0}><Badge tone="success">оплачено</Badge></Show>}>
-                                <Badge tone="warning">осталось {formatUZS(left())}</Badge>
-                              </Show>
-                            </Show>
-                          </div>
+                          <Menu items={menu(c)} />
                         </div>
-                        <Show when={payRight() && c.status !== 'cancelled' && left() > 0}>
-                          <Button size="sm" onClick={() => setPayFor(c)}>
-                            Оплата
-                          </Button>
-                        </Show>
-                        <Menu items={menu(c)} />
-                      </div>
-                    );
-                  }}
-                </For>
-              </Show>
-            </div>
-          </>
-        )}
-      </Show>
+                      );
+                    }}
+                  </For>
+                </Show>
+              </div>
+            </>
+          )}
+        </Show>
+      </Busy>
       <Show when={edit()}>
         {(e) => (
           <CaseSheet

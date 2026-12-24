@@ -194,10 +194,10 @@ function Viewer(props: { file: FileItem; index: number; all: FileItem[]; canEdit
       <Show when={props.canEdit}>
         <Input type="text" value={caption()} maxLength={200} placeholder="Подпись: что на снимке" aria-label="Подпись" onInput={(e) => setCaption(e.currentTarget.value)} onBlur={() => void saveCaption()} />
         <div class="flex items-center gap-2">
-          <IconButton icon="chevronLeft" label="Сдвинуть раньше" disabled={props.index === 0 || pending()} onClick={() => void move(-1)} />
-          <IconButton icon="chevronRight" label="Сдвинуть позже" disabled={props.index === props.all.length - 1 || pending()} onClick={() => void move(1)} />
+          <IconButton icon="chevronLeft" label="Сдвинуть раньше" disabled={props.index === 0 || pending()} onClick={() => move(-1)} />
+          <IconButton icon="chevronRight" label="Сдвинуть позже" disabled={props.index === props.all.length - 1 || pending()} onClick={() => move(1)} />
           <span class="flex-1" />
-          <Button tone="danger" size="sm" icon="trash" onClick={() => void del()}>
+          <Button tone="danger" size="sm" icon="trash" onClick={() => del()}>
             Удалить
           </Button>
         </div>

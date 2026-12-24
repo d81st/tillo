@@ -250,7 +250,7 @@ function UnusedOnline() {
                   {formatUZS(o.amount)} · {formatDateTime(o.paidAt ?? o.createdAt)} · {o.createdBy || 'кассир'}
                   {o.voided ? ' · расчёт с ней отменили' : ''}
                 </span>
-                <Button tone="ghost" size="sm" disabled={pending()} onClick={() => void refunded(o)}>
+                <Button tone="ghost" size="sm" disabled={pending()} onClick={() => refunded(o)}>
                   Вернули гостю
                 </Button>
               </span>

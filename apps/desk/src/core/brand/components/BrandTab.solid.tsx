@@ -79,7 +79,7 @@ function PictureField(props: { kind: 'logo' | 'photo'; label: string; hint: stri
           {props.src ? 'Заменить' : 'Выбрать картинку'}
         </Button>
         <Show when={props.src}>
-          <Button tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.brand.removePicture({ kind: props.kind }), { success: 'Картинка убрана' })}>
+          <Button tone="ghost" disabled={pending()} onClick={() => run(() => rpc.brand.removePicture({ kind: props.kind }), { success: 'Картинка убрана' })}>
             Убрать
           </Button>
         </Show>

@@ -192,10 +192,10 @@ export function Prepay(props: { stay: Stay; onClose: () => void; onDone: () => v
           <Input value={amount()} onInput={onDigits(setAmount)} inputMode="numeric" />
         </Field>
         <div class="flex gap-2">
-          <Button tone="primary" disabled={pending()} onClick={() => void pay('cash')}>
+          <Button tone="primary" disabled={pending()} onClick={() => pay('cash')}>
             Наличные
           </Button>
-          <Button disabled={pending()} onClick={() => void pay('card')}>
+          <Button disabled={pending()} onClick={() => pay('card')}>
             Карта
           </Button>
         </div>
@@ -251,7 +251,7 @@ export function Minibar(props: { stayId: number; onClose: () => void; onDone: ()
                   {c.qty > 1 ? ` × ${c.qty}` : ''}
                 </span>
                 <b class="tabular-nums">{formatUZS(c.price * c.qty)}</b>
-                <Button size="sm" tone="ghost" icon="trash" disabled={pending()} onClick={() => void remove(c)} aria-label={`Убрать ${c.name}`} title="Убрать из счёта" />
+                <Button size="sm" tone="ghost" icon="trash" disabled={pending()} onClick={() => remove(c)} aria-label={`Убрать ${c.name}`} title="Убрать из счёта" />
               </div>
             )}
           </For>
@@ -301,11 +301,11 @@ export function Checkout(props: { stay: Stay; onClose: () => void; onDone: () =>
       locked={pending()}
       footer={
         <div class={cn('grid gap-2 [&>*]:min-w-0', two() ? 'grid-cols-2' : 'grid-cols-1')}>
-          <Button tone="primary" icon="cash" loading={pending()} onClick={() => void pay('cash')}>
+          <Button tone="primary" icon="cash" loading={pending()} onClick={() => pay('cash')}>
             {two() ? 'Наличными' : 'Оформить выезд'}
           </Button>
           <Show when={two()}>
-            <Button icon="card" disabled={pending()} onClick={() => void pay('card')}>
+            <Button icon="card" disabled={pending()} onClick={() => pay('card')}>
               {c.refund > 0 ? 'На карту' : 'Картой'}
             </Button>
           </Show>
@@ -368,14 +368,14 @@ export function CancelStay(props: { stay: Stay; canRefund: boolean; onClose: () 
         </div>
         <div class="flex flex-col gap-2">
           <Show when={props.canRefund}>
-            <Button tone="danger" icon="cash" disabled={pending()} onClick={() => void cancel('cash')}>
+            <Button tone="danger" icon="cash" disabled={pending()} onClick={() => cancel('cash')}>
               Вернуть наличными из кассы
             </Button>
-            <Button tone="secondary" icon="card" disabled={pending()} onClick={() => void cancel('card')}>
+            <Button tone="secondary" icon="card" disabled={pending()} onClick={() => cancel('card')}>
               Вернуть на карту
             </Button>
           </Show>
-          <Button tone="secondary" disabled={pending()} onClick={() => void cancel('keep')}>
+          <Button tone="secondary" disabled={pending()} onClick={() => cancel('keep')}>
             Оставить клубу (без возврата)
           </Button>
           <Button tone="ghost" disabled={pending()} onClick={() => props.onClose()}>
@@ -416,7 +416,7 @@ export function SeasonsSheet(props: { onClose: () => void }) {
                   {s.weekendRate ? ` · пт–сб ${formatUZS(s.weekendRate)}` : ''}
                 </div>
               </div>
-              <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.hotel.seasons.hide({ id: s.id }), { success: 'Сезон снят' }).then(() => seasons.refresh())}>
+              <Button size="sm" tone="ghost" disabled={pending()} onClick={() => run(() => rpc.hotel.seasons.hide({ id: s.id }), { success: 'Сезон снят' }).then(() => seasons.refresh())}>
                 Снять
               </Button>
             </div>
@@ -437,7 +437,7 @@ export function SeasonsSheet(props: { onClose: () => void }) {
         <Field label="Выходные, сум" hint="Пусто — как будни сезона">
           <Input value={weekend()} onInput={onDigits(setWeekend)} inputMode="numeric" />
         </Field>
-        <Button tone="primary" disabled={pending() || !name().trim() || !startsOn() || !endsOn() || endsOn() < startsOn()} onClick={() => void save()}>
+        <Button tone="primary" disabled={pending() || !name().trim() || !startsOn() || !endsOn() || endsOn() < startsOn()} onClick={() => save()}>
           Добавить сезон
         </Button>
       </div>

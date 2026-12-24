@@ -100,9 +100,9 @@ export default function CountRow(props: {
           />
           <Show
             when={it().countedQty === null}
-            fallback={<IconButton icon="close" label={`Снять отметку «${it().name}»`} disabled={saving()} onClick={() => void commit(null)} />}
+            fallback={<IconButton icon="close" label={`Снять отметку «${it().name}»`} disabled={saving()} onClick={() => commit(null)} />}
           >
-            <Button tone="secondary" size="sm" disabled={saving()} onClick={() => void commit(it().systemQty < 0 ? 0 : it().systemQty)} aria-label={`«${it().name}»: столько же, сколько в системе`}>
+            <Button tone="secondary" size="sm" disabled={saving()} onClick={() => commit(it().systemQty < 0 ? 0 : it().systemQty)} aria-label={`«${it().name}»: столько же, сколько в системе`}>
               = как в системе
             </Button>
           </Show>

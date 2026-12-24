@@ -84,7 +84,7 @@ export default function MatchSheet(props: { t: TournamentDetail; match: Match; o
         <Input type="text" value={note()} maxLength={300} placeholder="Серия пенальти 4:3, карта Mirage…" onInput={(e) => setNote(e.currentTarget.value)} />
       </Field>
       <Show when={match.winnerId !== null}>
-        <Button tone="ghost" size="sm" icon="undo" onClick={() => void reset()} disabled={pending()}>
+        <Button tone="ghost" size="sm" icon="undo" onClick={() => reset()} disabled={pending()}>
           Сбросить результат
         </Button>
       </Show>
@@ -124,7 +124,7 @@ export default function MatchSheet(props: { t: TournamentDetail; match: Match; o
               </div>
             </Field>
           </Show>
-          <Button tone="secondary" size="sm" icon="calendar" onClick={() => void saveSchedule()} disabled={pending()} class="self-start">
+          <Button tone="secondary" size="sm" icon="calendar" onClick={() => saveSchedule()} disabled={pending()} class="self-start">
             Сохранить время и точки
           </Button>
         </section>

@@ -61,10 +61,10 @@ export default function GiftSheet(props: { onClose: () => void }) {
             </Field>
             <CustomerPicker value={customer()} onChange={setCustomer} label="Покупатель" />
             <div class="flex gap-2">
-              <Button tone="primary" disabled={pending() || tooSmall()} onClick={() => void sell('cash')}>
+              <Button tone="primary" disabled={pending() || tooSmall()} onClick={() => sell('cash')}>
                 Наличные
               </Button>
-              <Button disabled={pending() || tooSmall()} onClick={() => void sell('card')}>
+              <Button disabled={pending() || tooSmall()} onClick={() => sell('card')}>
                 Карта
               </Button>
             </div>

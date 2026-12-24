@@ -10,7 +10,7 @@ import { useLocation, useNavigate } from '@/solid/shared/router';
 import { refundText } from '@/core/payments/payments.choice';
 import { usePageRefresh, useSummary } from '@/solid/shared/summary';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions, useAction, useConfirm, useToast } from '@/solid/shared/ui';
+import { Busy, Badge, Button, EmptyState, ErrorState, Field, SearchBox, Segmented, Sheet, Skeleton, Switch, Toolbar, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, kvGrid, sheetActions, useAction, useConfirm, useToast } from '@/solid/shared/ui';
 import type { SessionRow } from '../sessions/sessions.types';
 import { rpc } from '@/shared/rpc';
 import { stationsList } from './stations.data';
@@ -156,7 +156,7 @@ export default function HistoryPage() {
   };
   const UnpayButton = (p: { r: SessionRow }) => (
     <Show when={canUnpay(p.r)}>
-      <Button tone="danger" size="sm" icon="undo" disabled={pending()} onClick={() => void unpay(p.r)}>
+      <Button tone="danger" size="sm" icon="undo" disabled={pending()} onClick={() => unpay(p.r)}>
         Отменить оплату
       </Button>
     </Show>
@@ -260,75 +260,77 @@ export default function HistoryPage() {
           <ErrorState message={data.error()} onRetry={data.refresh} />
         </div>
       </Show>
-      <div class={cn(cardList, 'mt-3')}>
-        <Show when={!(data.loading() && !rows().length)} fallback={<Skeleton lines={5} />}>
-          <Show when={rows().length > 0} fallback={<EmptyState icon="history" title="Сессий не найдено" text="Измените период или фильтры." />}>
-            <Show
-              when={desktop()}
-              fallback={
-                <For each={rows()}>
-                  {(r) => (
-                    <button type="button" {...cardItem({ button: true })} onClick={() => setDetail(r)}>
-                      <div class={itemMain}>
-                        <div class={itemTitle}>
-                          {r.stationName} <span class="text-faint">#{r.id}</span>
+      <Busy on={data.changing()}>
+        <div class={cn(cardList, 'mt-3')}>
+          <Show when={!(data.loading() && !rows().length)} fallback={<Skeleton lines={5} />}>
+            <Show when={rows().length > 0} fallback={<EmptyState icon="history" title="Сессий не найдено" text="Измените период или фильтры." />}>
+              <Show
+                when={desktop()}
+                fallback={
+                  <For each={rows()}>
+                    {(r) => (
+                      <button type="button" {...cardItem({ button: true })} onClick={() => setDetail(r)}>
+                        <div class={itemMain}>
+                          <div class={itemTitle}>
+                            {r.stationName} <span class="text-faint">#{r.id}</span>
+                          </div>
+                          <div class={itemSub}>
+                            {formatDateTime(r.startedAt)}–{formatTime(r.endedAt)} · {formatDuration(r.minutes ?? 0)}
+                            {r.customerName ? ` · ${r.customerName}` : ''}
+                          </div>
+                          <div class={itemSub}>
+                            {r.closedBy ?? '—'}
+                            <Show when={r.lateMinutes > 0}>
+                              <Badge tone="warning" icon="clock">
+                                с опозданием {r.lateMinutes} мин
+                              </Badge>
+                            </Show>
+                          </div>
                         </div>
-                        <div class={itemSub}>
-                          {formatDateTime(r.startedAt)}–{formatTime(r.endedAt)} · {formatDuration(r.minutes ?? 0)}
-                          {r.customerName ? ` · ${r.customerName}` : ''}
-                        </div>
-                        <div class={itemSub}>
-                          {r.closedBy ?? '—'}
-                          <Show when={r.lateMinutes > 0}>
-                            <Badge tone="warning" icon="clock">
-                              с опозданием {r.lateMinutes} мин
-                            </Badge>
+                        <div class={itemSide}>
+                          <Show when={r.status !== 'cancelled'} fallback={<Badge tone="danger">Отменена</Badge>}>
+                            <b class="tabular-nums">{formatUZS(r.totalDue)}</b>
+                            <Badge tone={methodTone(r.paymentMethod)}>{methodLabel(r.paymentMethod)}</Badge>
                           </Show>
                         </div>
-                      </div>
-                      <div class={itemSide}>
-                        <Show when={r.status !== 'cancelled'} fallback={<Badge tone="danger">Отменена</Badge>}>
-                          <b class="tabular-nums">{formatUZS(r.totalDue)}</b>
-                          <Badge tone={methodTone(r.paymentMethod)}>{methodLabel(r.paymentMethod)}</Badge>
-                        </Show>
-                      </div>
-                    </button>
-                  )}
-                </For>
-              }
-            >
-              <DataTable
-                caption="Сессии"
-                rows={rows()}
-                rowKey={(r) => r.id}
-                rowClass={(r) => (r.status === 'cancelled' ? '[&>td]:opacity-60' : '')}
-                columns={columns}
-                expand={(r) => (
-                  <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-[18px] [&_dl]:m-0 [&_dl]:grid-cols-[repeat(3,auto_minmax(0,1fr))] [&_dl]:gap-x-3.5 [&_dl]:gap-y-1.5 [&_dl]:text-[13.5px] [&_dl_dd]:m-0 [&_dl_dd]:text-left [&_dl_dt]:whitespace-nowrap">
-                    <SessionDetails r={r} />
-                    <div class="flex flex-col items-stretch gap-2">
-                      <Button tone="secondary" size="sm" icon="filter" onClick={() => setStationId(String(r.stationId))}>
-                        Только «{r.stationName}»
-                      </Button>
-                      <Show when={r.customerName}>
-                        <Button tone="secondary" size="sm" icon="search" onClick={() => setQ(r.customerName ?? '')}>
-                          Все сессии клиента
+                      </button>
+                    )}
+                  </For>
+                }
+              >
+                <DataTable
+                  caption="Сессии"
+                  rows={rows()}
+                  rowKey={(r) => r.id}
+                  rowClass={(r) => (r.status === 'cancelled' ? '[&>td]:opacity-60' : '')}
+                  columns={columns}
+                  expand={(r) => (
+                    <div class="grid grid-cols-[minmax(0,1fr)_auto] items-start gap-[18px] [&_dl]:m-0 [&_dl]:grid-cols-[repeat(3,auto_minmax(0,1fr))] [&_dl]:gap-x-3.5 [&_dl]:gap-y-1.5 [&_dl]:text-[13.5px] [&_dl_dd]:m-0 [&_dl_dd]:text-left [&_dl_dt]:whitespace-nowrap">
+                      <SessionDetails r={r} />
+                      <div class="flex flex-col items-stretch gap-2">
+                        <Button tone="secondary" size="sm" icon="filter" onClick={() => setStationId(String(r.stationId))}>
+                          Только «{r.stationName}»
                         </Button>
-                      </Show>
-                      <UnpayButton r={r} />
+                        <Show when={r.customerName}>
+                          <Button tone="secondary" size="sm" icon="search" onClick={() => setQ(r.customerName ?? '')}>
+                            Все сессии клиента
+                          </Button>
+                        </Show>
+                        <UnpayButton r={r} />
+                      </div>
                     </div>
-                  </div>
-                )}
-              />
+                  )}
+                />
+              </Show>
             </Show>
           </Show>
-        </Show>
-        <Show when={rows().length < total()}>
-          <Button tone="secondary" block loading={data.loading()} onClick={() => setMore({ filters: filtersKey(), limit: rows().length + PAGE })}>
-            Показать ещё ({total() - rows().length})
-          </Button>
-        </Show>
-      </div>
+          <Show when={rows().length < total()}>
+            <Button tone="secondary" block loading={data.loading()} onClick={() => setMore({ filters: filtersKey(), limit: rows().length + PAGE })}>
+              Показать ещё ({total() - rows().length})
+            </Button>
+          </Show>
+        </div>
+      </Busy>
 
       <Show when={filtersOpen()}>
         <Sheet

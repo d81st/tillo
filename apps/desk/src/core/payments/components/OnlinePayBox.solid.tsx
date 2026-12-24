@@ -116,7 +116,7 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
                 </Button>
               )}
             </For>
-            <Button tone={ready().length ? 'secondary' : 'primary'} icon="scan" onClick={() => void create()} loading={busy()} disabled={props.total <= 0}>
+            <Button tone={ready().length ? 'secondary' : 'primary'} icon="scan" onClick={() => create()} loading={busy()} disabled={props.total <= 0}>
               Показать QR на {formatUZS(props.total)}
             </Button>
             <Show when={error()}>
@@ -145,7 +145,7 @@ export default function OnlinePayBox(props: { total: number; value: OnlinePaymen
               <Button tone="secondary" size="sm" icon="send" onClick={() => window.open(p().payUrl, '_blank', 'noopener')}>
                 Открыть ссылку
               </Button>
-              <Button tone="secondary" size="sm" icon="close" onClick={() => void cancel()} loading={busy()}>
+              <Button tone="secondary" size="sm" icon="close" onClick={() => cancel()} loading={busy()}>
                 Отменить QR
               </Button>
             </div>

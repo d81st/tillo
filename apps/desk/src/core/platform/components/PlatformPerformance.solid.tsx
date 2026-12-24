@@ -80,7 +80,7 @@ export default function PlatformPerformance() {
               </Show>
             </Card>
             <div>
-              <Button size="sm" tone="ghost" icon="refresh" onClick={() => void q.refresh()}>
+              <Button size="sm" tone="ghost" icon="refresh" onClick={() => q.refresh()}>
                 Обновить
               </Button>
             </div>

@@ -120,12 +120,12 @@ export default function KitchenPage() {
                               </Show>
                             </div>
                             <Show when={cook() && i.status === 'sent'}>
-                              <Button tone="secondary" size="sm" onClick={() => void set(i, 'cooking')} disabled={pending()}>
+                              <Button tone="secondary" size="sm" onClick={() => set(i, 'cooking')} disabled={pending()}>
                                 Готовлю
                               </Button>
                             </Show>
                             <Show when={cook() && (i.status === 'sent' || i.status === 'cooking')}>
-                              <Button tone="success" size="sm" icon="check" onClick={() => void set(i, 'ready')} disabled={pending()}>
+                              <Button tone="success" size="sm" icon="check" onClick={() => set(i, 'ready')} disabled={pending()}>
                                 Готово
                               </Button>
                             </Show>

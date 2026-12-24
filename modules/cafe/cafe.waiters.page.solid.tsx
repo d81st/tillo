@@ -5,7 +5,7 @@ import { KpiCard } from '@/core/reports/components/KpiCard.solid';
 import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { usePageRefresh } from '@/solid/shared/summary';
-import { Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '@/solid/shared/ui';
+import { Busy, Badge, Button, Chips, EmptyState, ErrorState, Field, MoneyInput, Sheet, SheetActions, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, useAction, useFormError } from '@/solid/shared/ui';
 import { rpc } from '@/shared/rpc';
 
 interface WaiterRow {
@@ -105,40 +105,42 @@ export default function WaitersPage() {
       <Show when={q.error()}>
         <ErrorState message={q.error()} onRetry={q.refresh} />
       </Show>
-      <Show when={!(q.loading() && !q.data())} fallback={<Skeleton lines={4} />}>
-        <Show when={rows().length > 0} fallback={<EmptyState icon="users" title="Заказов за период нет" text="Здесь появятся официанты: сколько заказов и гостей обслужили, выручка и чаевые." />}>
-          <div class={cardList}>
-            <For each={rows()}>
-              {(r) => (
-                <div {...cardItem()} style={{ opacity: r.isActive ? 1 : 0.6, 'flex-wrap': 'wrap' }}>
-                  <div class={itemMain}>
-                    <div class={itemTitle}>{r.name}</div>
-                    <div class={itemSub}>
-                      {r.orders} {plural(r.orders, 'заказ', 'заказа', 'заказов')} · {guests(r.guests)}
-                      {r.orders ? ` · средний чек ${formatUZS(r.avgCheck)}` : ''}
-                      {r.openOrders ? ` · сейчас открыто ${r.openOrders}` : ''}
+      <Busy on={q.changing()}>
+        <Show when={!(q.loading() && !q.data())} fallback={<Skeleton lines={4} />}>
+          <Show when={rows().length > 0} fallback={<EmptyState icon="users" title="Заказов за период нет" text="Здесь появятся официанты: сколько заказов и гостей обслужили, выручка и чаевые." />}>
+            <div class={cardList}>
+              <For each={rows()}>
+                {(r) => (
+                  <div {...cardItem()} style={{ opacity: r.isActive ? 1 : 0.6, 'flex-wrap': 'wrap' }}>
+                    <div class={itemMain}>
+                      <div class={itemTitle}>{r.name}</div>
+                      <div class={itemSub}>
+                        {r.orders} {plural(r.orders, 'заказ', 'заказа', 'заказов')} · {guests(r.guests)}
+                        {r.orders ? ` · средний чек ${formatUZS(r.avgCheck)}` : ''}
+                        {r.openOrders ? ` · сейчас открыто ${r.openOrders}` : ''}
+                      </div>
+                      <div class={itemSub}>
+                        чаевые за период: <b class="text-foreground">{formatUZS(r.tips)}</b>
+                        {r.tipsOwed > 0 ? ` · к выдаче ${formatUZS(r.tipsOwed)}` : ''}
+                      </div>
                     </div>
-                    <div class={itemSub}>
-                      чаевые за период: <b class="text-foreground">{formatUZS(r.tips)}</b>
-                      {r.tipsOwed > 0 ? ` · к выдаче ${formatUZS(r.tipsOwed)}` : ''}
-                    </div>
-                  </div>
-                  <div class={itemSide}>
-                    <b class="whitespace-nowrap tabular-nums">{formatUZS(r.revenue)}</b>
-                    <Show when={r.tipsOwed > 0}>
-                      <Show when={cashier()} fallback={<Badge tone="warning">к выдаче {formatUZS(r.tipsOwed)}</Badge>}>
-                        <Button tone="secondary" size="sm" icon="cash" onClick={() => setPayout({ ...r })}>
-                          Выдать чаевые
-                        </Button>
+                    <div class={itemSide}>
+                      <b class="whitespace-nowrap tabular-nums">{formatUZS(r.revenue)}</b>
+                      <Show when={r.tipsOwed > 0}>
+                        <Show when={cashier()} fallback={<Badge tone="warning">к выдаче {formatUZS(r.tipsOwed)}</Badge>}>
+                          <Button tone="secondary" size="sm" icon="cash" onClick={() => setPayout({ ...r })}>
+                            Выдать чаевые
+                          </Button>
+                        </Show>
                       </Show>
-                    </Show>
+                    </div>
                   </div>
-                </div>
-              )}
-            </For>
-          </div>
+                )}
+              </For>
+            </div>
+          </Show>
         </Show>
-      </Show>
+      </Busy>
       <Show when={payout()}>
         {(p) => (
           <PayoutSheet

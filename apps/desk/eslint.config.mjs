@@ -20,7 +20,7 @@ export default tseslint.config(
     linterOptions: { reportUnusedDisableDirectives: 'error' },
     rules: {
       // Забытый await: ошибка запроса теряется молча. Намеренно без ожидания — `void`
-      '@typescript-eslint/no-floating-promises': 'error',
+      '@typescript-eslint/no-floating-promises': ['error', { allowForKnownSafeCalls: [{ from: 'package', package: 'node:test', name: ['test'] }] }],
       // Асинхронный обработчик в onClick и свойствах окон — привычный приём: ошибки ловит useAction/run
       '@typescript-eslint/no-misused-promises': ['error', { checksVoidReturn: { arguments: false, attributes: false, properties: false } }],
       '@typescript-eslint/await-thenable': 'error',

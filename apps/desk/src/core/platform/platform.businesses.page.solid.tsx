@@ -9,7 +9,7 @@ import { Icon } from '../../solid/shared/icons.solid';
 import { useNavigate } from '../../solid/shared/router';
 import { usePageRefresh } from '../../solid/shared/summary';
 import { Card } from '../../solid/components/ui/parts.solid';
-import { Badge, Button, Chips, EmptyState, ErrorState, SkeletonGrid, Toolbar, miniStat, useAction } from '../../solid/shared/ui';
+import { Busy, Badge, Button, Chips, EmptyState, ErrorState, SkeletonGrid, Toolbar, miniStat, useAction } from '../../solid/shared/ui';
 import { DeltaPill, KpiCard } from '../reports/components/KpiCard.solid';
 import { pctChange } from '../reports/components/kpi.classes';
 import type { BusinessNumbers } from '../account';
@@ -106,152 +106,154 @@ export default function BusinessesPage() {
         onChange={setPreset}
       />
 
-      <Show
-        when={!(ov.error() && !data())}
-        fallback={<ErrorState message={ov.error()} onRetry={ov.refresh} />}
-      >
-        <Show when={data()} fallback={<SkeletonGrid count={4} class="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 min-[900px]:grid-cols-4" />}>
-          {(d) => (
-            <Show when={d().businesses.length > 0} fallback={<EmptyState icon="inbox" title="Бизнесов нет" />}>
-              <Show when={d().total && d().businesses.filter((b) => b.numbers).length > 1}>
+      <Busy on={ov.changing()} class="flex flex-col gap-3.5">
+        <Show
+          when={!(ov.error() && !data())}
+          fallback={<ErrorState message={ov.error()} onRetry={ov.refresh} />}
+        >
+          <Show when={data()} fallback={<SkeletonGrid count={4} class="grid grid-cols-[repeat(2,minmax(0,1fr))] gap-2.5 min-[900px]:grid-cols-4" />}>
+            {(d) => (
+              <Show when={d().businesses.length > 0} fallback={<EmptyState icon="inbox" title="Бизнесов нет" />}>
+                <Show when={d().total && d().businesses.filter((b) => b.numbers).length > 1}>
+                  <section class="flex flex-col gap-2">
+                    <h2 class="text-[15px] font-bold">Все бизнесы вместе</h2>
+                    <TotalCards cur={d().total!.numbers} prev={d().total!.previous} word={word()} />
+                  </section>
+                </Show>
+
+                <For each={d().groups ?? []}>
+                  {(g) => (
+                    <Show when={g.total}>
+                      <section class="flex flex-col gap-2">
+                        <h2 class="text-[15px] font-bold">
+                          Группа «{g.name}»{' '}
+                          <span class="font-normal text-muted-foreground">
+                            ·{' '}
+                            {d()
+                              .businesses.filter((b) => b.groupId === g.id)
+                              .map((b) => b.name)
+                              .join(', ')}
+                          </span>
+                        </h2>
+                        <TotalCards cur={g.total!.numbers} prev={g.total!.previous} word={word()} />
+                      </section>
+                    </Show>
+                  )}
+                </For>
+
                 <section class="flex flex-col gap-2">
-                  <h2 class="text-[15px] font-bold">Все бизнесы вместе</h2>
-                  <TotalCards cur={d().total!.numbers} prev={d().total!.previous} word={word()} />
-                </section>
-              </Show>
-
-              <For each={d().groups ?? []}>
-                {(g) => (
-                  <Show when={g.total}>
-                    <section class="flex flex-col gap-2">
-                      <h2 class="text-[15px] font-bold">
-                        Группа «{g.name}»{' '}
-                        <span class="font-normal text-muted-foreground">
-                          ·{' '}
-                          {d()
-                            .businesses.filter((b) => b.groupId === g.id)
-                            .map((b) => b.name)
-                            .join(', ')}
-                        </span>
-                      </h2>
-                      <TotalCards cur={g.total!.numbers} prev={g.total!.previous} word={word()} />
-                    </section>
-                  </Show>
-                )}
-              </For>
-
-              <section class="flex flex-col gap-2">
-                <h2 class="text-[15px] font-bold">По бизнесам</h2>
-                <div class="grid grid-cols-[minmax(0,1fr)] gap-2.5 min-[900px]:grid-cols-2">
-                  <For each={d().businesses}>
-                    {(b) => {
-                      const n = () => b.numbers;
-                      const p = () => b.previous;
-                      const share = () => (n() && totalRevenue() > 0 ? Math.round((n()!.revenue / totalRevenue()) * 100) : null);
-                      return (
-                        <Card class={cn('flex min-w-0 flex-col gap-3', b.current && 'border-primary')}>
-                          <div class="flex min-w-0 items-center gap-3">
-                            <span class={cn('grid size-10 shrink-0 place-items-center rounded-md', b.current ? 'bg-primary text-white' : 'bg-surface-2 text-muted-foreground')}>
-                              <Icon name={industryIcon(b.industry)} size={20} />
-                            </span>
-                            <div class="min-w-0 flex-1">
-                              <div class="truncate font-heading text-[16px] font-bold">{b.name}</div>
-                              <div class="truncate text-[13px] text-muted-foreground">
-                                {INDUSTRY_LABELS[b.industry] ?? b.industry} · {ROLE_LABELS[b.role]}
-                              </div>
-                            </div>
-                            <div class="flex shrink-0 flex-col items-end gap-1">
-                              <Show when={b.current}>
-                                <Badge tone="accent">открыт сейчас</Badge>
-                              </Show>
-                              <Show when={b.blocked}>
-                                <Badge tone="danger">заблокирован</Badge>
-                              </Show>
-                              <Show when={b.shiftOpen !== null}>
-                                <Badge tone={b.shiftOpen ? 'success' : 'neutral'}>{b.shiftOpen ? 'смена открыта' : 'смена закрыта'}</Badge>
-                              </Show>
-                            </div>
-                          </div>
-
-                          <Show
-                            when={n() && p()}
-                            fallback={
-                              <div class="text-[14px] text-muted-foreground">
-                                {b.blocked ? 'Бизнес заблокирован администратором системы.' : 'В этом бизнесе у вас нет права на отчёты — цифры не показываем.'}
-                              </div>
-                            }
-                          >
-                            <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
-                              <div class="flex min-w-0 flex-col">
-                                <span class="text-[13px] text-muted-foreground">Выручка</span>
-                                <b class="font-mono text-[22px] leading-[1.2] text-money-in tabular-nums">{formatUZS(n()!.revenue)}</b>
-                              </div>
-                              <div class="flex flex-col items-end gap-1 text-[12.5px] text-muted-foreground">
-                                <DeltaPill pct={pctChange(n()!.revenue, p()!.revenue)} />
-                                <span>
-                                  {word()}: {formatUZS(p()!.revenue)}
-                                  <Show when={share() !== null && d().businesses.length > 1}> · доля {share()}%</Show>
-                                </span>
-                              </div>
-                            </div>
-                            <Show when={share() !== null && d().businesses.length > 1}>
-                              <span class="block h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
-                                <i class="block h-full rounded-[inherit] bg-primary" style={{ width: `${share()}%` }} />
+                  <h2 class="text-[15px] font-bold">По бизнесам</h2>
+                  <div class="grid grid-cols-[minmax(0,1fr)] gap-2.5 min-[900px]:grid-cols-2">
+                    <For each={d().businesses}>
+                      {(b) => {
+                        const n = () => b.numbers;
+                        const p = () => b.previous;
+                        const share = () => (n() && totalRevenue() > 0 ? Math.round((n()!.revenue / totalRevenue()) * 100) : null);
+                        return (
+                          <Card class={cn('flex min-w-0 flex-col gap-3', b.current && 'border-primary')}>
+                            <div class="flex min-w-0 items-center gap-3">
+                              <span class={cn('grid size-10 shrink-0 place-items-center rounded-md', b.current ? 'bg-primary text-white' : 'bg-surface-2 text-muted-foreground')}>
+                                <Icon name={industryIcon(b.industry)} size={20} />
                               </span>
-                            </Show>
-                            <div class="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
-                              <div class={miniStat}>
-                                <span>Прибыль</span>
-                                <b class={n()!.netProfit < 0 ? 'text-money-out' : undefined}>{formatUZS(n()!.netProfit)}</b>
+                              <div class="min-w-0 flex-1">
+                                <div class="truncate font-heading text-[16px] font-bold">{b.name}</div>
+                                <div class="truncate text-[13px] text-muted-foreground">
+                                  {INDUSTRY_LABELS[b.industry] ?? b.industry} · {ROLE_LABELS[b.role]}
+                                </div>
                               </div>
-                              <div class={miniStat}>
-                                <span>Чеков</span>
-                                <b>{n()!.checks}</b>
-                              </div>
-                              <div class={miniStat}>
-                                <span>Средний чек</span>
-                                <b>{formatUZS(n()!.avgCheck)}</b>
-                              </div>
-                              <div class={miniStat}>
-                                <span>Наличные</span>
-                                <b>{formatUZS(n()!.cashNet)}</b>
-                              </div>
-                              <div class={miniStat}>
-                                <span>Карта</span>
-                                <b>{formatUZS(n()!.cardNet)}</b>
-                              </div>
-                              <div class={miniStat}>
-                                <span>{b.debts !== null ? 'Долги клиентов' : 'Расходы'}</span>
-                                <b class={b.debts ? 'text-money-debt' : undefined}>{formatUZS(b.debts ?? n()!.expenses)}</b>
+                              <div class="flex shrink-0 flex-col items-end gap-1">
+                                <Show when={b.current}>
+                                  <Badge tone="accent">открыт сейчас</Badge>
+                                </Show>
+                                <Show when={b.blocked}>
+                                  <Badge tone="danger">заблокирован</Badge>
+                                </Show>
+                                <Show when={b.shiftOpen !== null}>
+                                  <Badge tone={b.shiftOpen ? 'success' : 'neutral'}>{b.shiftOpen ? 'смена открыта' : 'смена закрыта'}</Badge>
+                                </Show>
                               </div>
                             </div>
-                          </Show>
 
-                          <Show when={!b.blocked}>
-                            <div class="flex gap-2">
-                              <Show when={n()}>
-                                <Button tone="secondary" size="sm" icon="chart" onClick={() => open(b.businessId, '/reports')} disabled={pending()}>
-                                  Отчёт
-                                </Button>
+                            <Show
+                              when={n() && p()}
+                              fallback={
+                                <div class="text-[14px] text-muted-foreground">
+                                  {b.blocked ? 'Бизнес заблокирован администратором системы.' : 'В этом бизнесе у вас нет права на отчёты — цифры не показываем.'}
+                                </div>
+                              }
+                            >
+                              <div class="flex flex-wrap items-end justify-between gap-x-3 gap-y-1">
+                                <div class="flex min-w-0 flex-col">
+                                  <span class="text-[13px] text-muted-foreground">Выручка</span>
+                                  <b class="font-mono text-[22px] leading-[1.2] text-money-in tabular-nums">{formatUZS(n()!.revenue)}</b>
+                                </div>
+                                <div class="flex flex-col items-end gap-1 text-[12.5px] text-muted-foreground">
+                                  <DeltaPill pct={pctChange(n()!.revenue, p()!.revenue)} />
+                                  <span>
+                                    {word()}: {formatUZS(p()!.revenue)}
+                                    <Show when={share() !== null && d().businesses.length > 1}> · доля {share()}%</Show>
+                                  </span>
+                                </div>
+                              </div>
+                              <Show when={share() !== null && d().businesses.length > 1}>
+                                <span class="block h-1.5 overflow-hidden rounded-full bg-surface-3" aria-hidden="true">
+                                  <i class="block h-full rounded-[inherit] bg-primary" style={{ width: `${share()}%` }} />
+                                </span>
                               </Show>
-                              <Button tone={b.current ? 'secondary' : 'primary'} size="sm" icon="arrowRight" onClick={() => open(b.businessId, '/')} disabled={pending()}>
-                                {b.current ? 'На пульт' : 'Перейти'}
-                              </Button>
-                            </div>
-                          </Show>
-                        </Card>
-                      );
-                    }}
-                  </For>
-                </div>
-              </section>
-              <Show when={isOwner()}>
-                <GroupsSection onChanged={ov.refresh} />
+                              <div class="grid grid-cols-[repeat(3,minmax(0,1fr))] gap-2">
+                                <div class={miniStat}>
+                                  <span>Прибыль</span>
+                                  <b class={n()!.netProfit < 0 ? 'text-money-out' : undefined}>{formatUZS(n()!.netProfit)}</b>
+                                </div>
+                                <div class={miniStat}>
+                                  <span>Чеков</span>
+                                  <b>{n()!.checks}</b>
+                                </div>
+                                <div class={miniStat}>
+                                  <span>Средний чек</span>
+                                  <b>{formatUZS(n()!.avgCheck)}</b>
+                                </div>
+                                <div class={miniStat}>
+                                  <span>Наличные</span>
+                                  <b>{formatUZS(n()!.cashNet)}</b>
+                                </div>
+                                <div class={miniStat}>
+                                  <span>Карта</span>
+                                  <b>{formatUZS(n()!.cardNet)}</b>
+                                </div>
+                                <div class={miniStat}>
+                                  <span>{b.debts !== null ? 'Долги клиентов' : 'Расходы'}</span>
+                                  <b class={b.debts ? 'text-money-debt' : undefined}>{formatUZS(b.debts ?? n()!.expenses)}</b>
+                                </div>
+                              </div>
+                            </Show>
+
+                            <Show when={!b.blocked}>
+                              <div class="flex gap-2">
+                                <Show when={n()}>
+                                  <Button tone="secondary" size="sm" icon="chart" onClick={() => open(b.businessId, '/reports')} disabled={pending()}>
+                                    Отчёт
+                                  </Button>
+                                </Show>
+                                <Button tone={b.current ? 'secondary' : 'primary'} size="sm" icon="arrowRight" onClick={() => open(b.businessId, '/')} disabled={pending()}>
+                                  {b.current ? 'На пульт' : 'Перейти'}
+                                </Button>
+                              </div>
+                            </Show>
+                          </Card>
+                        );
+                      }}
+                    </For>
+                  </div>
+                </section>
+                <Show when={isOwner()}>
+                  <GroupsSection onChanged={ov.refresh} />
+                </Show>
               </Show>
-            </Show>
-          )}
+            )}
+          </Show>
         </Show>
-      </Show>
+      </Busy>
       <Show when={adding()}>
         <AddBusinessSheet onClose={() => setAdding(false)} onBack={() => setAdding(false)} />
       </Show>

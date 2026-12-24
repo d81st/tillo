@@ -233,7 +233,7 @@ function MasterScheduleSheet(props: {
                         </div>
                       </div>
                       <Show when={props.manage}>
-                        <IconButton icon="trash" label={`Убрать ${label}`} onClick={() => void removeOff(o.id, label)} />
+                        <IconButton icon="trash" label={`Убрать ${label}`} onClick={() => removeOff(o.id, label)} />
                       </Show>
                     </div>
                   );

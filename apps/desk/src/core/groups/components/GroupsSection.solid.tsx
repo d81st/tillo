@@ -121,7 +121,7 @@ function GroupCard(props: { group: Group; candidates: GroupBusiness[]; onChange:
             <span class="inline-flex min-h-9 items-center gap-1.5 rounded-full bg-surface-2 py-1 pr-1 pl-3 text-[13.5px]">
               <Icon name={iconOf(b.industry)} size={16} class="text-muted-foreground" />
               {b.name}
-              <button type="button" class="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-surface-3" aria-label={`Убрать «${b.name}» из группы`} onClick={() => void remove(b)} disabled={pending()}>
+              <button type="button" class="grid size-7 place-items-center rounded-full text-muted-foreground hover:bg-surface-3" aria-label={`Убрать «${b.name}» из группы`} onClick={() => remove(b)} disabled={pending()}>
                 <Icon name="close" size={16} />
               </button>
             </span>
@@ -129,7 +129,7 @@ function GroupCard(props: { group: Group; candidates: GroupBusiness[]; onChange:
         </For>
         <For each={props.candidates}>
           {(b) => (
-            <Button tone="secondary" size="sm" icon="plus" onClick={() => void add(b)} disabled={pending()}>
+            <Button tone="secondary" size="sm" icon="plus" onClick={() => add(b)} disabled={pending()}>
               {b.name}
             </Button>
           )}

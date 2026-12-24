@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
 import { mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer, get, type IncomingMessage } from 'node:http';
 import type { AddressInfo } from 'node:net';
@@ -90,4 +91,13 @@ test('код и стили отдаются готовыми: байты отв�
   assert.deepEqual([beyond.statusCode, beyond.headers['content-encoding'], !!JSON.parse(body.toString()).error], [416, undefined, true]);
   assert.equal((await raw('/assets/plain.js', { 'accept-encoding': 'br' })).body.toString(), 'console.log(1)');
   assert.equal((await raw('/assets/nope.js', { 'accept-encoding': 'br' })).r.statusCode, 404);
+});
+
+test('встроенный в index.html код разрешён по отпечатку, без общего послабления', async (t) => {
+  const { inlineScripts } = await import('./shared.js');
+  const dir = mkdtempSync(join(tmpdir(), 'tillo-inline-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  assert.deepEqual(inlineScripts(dir), [], 'экраны не собраны');
+  writeFileSync(join(dir, 'index.html'), '<script>a()</script><script type="module" src="/assets/x.js"></script>');
+  assert.deepEqual(inlineScripts(dir), [`'sha256-${createHash('sha256').update('a()').digest('base64')}'`]);
 });

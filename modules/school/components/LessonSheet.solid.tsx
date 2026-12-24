@@ -117,7 +117,7 @@ export default function LessonSheet(props: { groupId: number; date: string; canU
               <Input value={topic()} onInput={(e) => setTopic(e.currentTarget.value)} maxLength={200} placeholder="Present Perfect, упражнения 4–7" />
             </Field>
             <Show when={d().held && props.canUnmark}>
-              <Button tone="ghost" size="sm" class="self-start text-money-out" disabled={pending()} onClick={() => void unmark()}>
+              <Button tone="ghost" size="sm" class="self-start text-money-out" disabled={pending()} onClick={() => unmark()}>
                 Снять отметку — занятия не было
               </Button>
             </Show>

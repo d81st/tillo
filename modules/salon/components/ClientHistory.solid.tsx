@@ -99,7 +99,7 @@ export default function ClientHistory(props: { customerId: number; visitId?: num
       <Show when={canWrite()}>
         <Field label="Формула">
           <Textarea value={formula()} onInput={(e) => setFormula(e.currentTarget.value)} placeholder="7/1 + оксид 6% 1:1, 35 мин, корни" maxLength={400} />
-          <Button class="mt-2" tone="secondary" disabled={pending() || formula().trim().length < 2} onClick={() => void saveFormula()}>
+          <Button class="mt-2" tone="secondary" disabled={pending() || formula().trim().length < 2} onClick={() => saveFormula()}>
             Записать
           </Button>
         </Field>

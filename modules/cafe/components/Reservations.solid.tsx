@@ -7,7 +7,7 @@ import DatePicker from '@/solid/shared/DatePicker.solid';
 import TimePicker from '@/solid/shared/TimePicker.solid';
 import { createLiveQuery, createNow } from '@/solid/shared/hooks';
 import { Input, NativeSelect } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, Chips, EmptyState, Field, Menu, NumberStepper, Sheet, SheetActions, Skeleton, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
+import { Busy, Badge, Button, Chips, EmptyState, Field, Menu, NumberStepper, Sheet, SheetActions, Skeleton, cardItem, cardList, formRow, itemMain, itemSide, itemSub, itemTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import type { CafeTable, Reservation } from '../cafe.types';
 import { rpc } from '@/shared/rpc';
 
@@ -160,62 +160,64 @@ export function ReservationsSheet(props: { tables: CafeTable[]; canWrite: boolea
             </Button>
           </Show>
         </div>
-        <Show when={list.data() && rows().length > 0}>
-          <div class="text-[13px] text-muted-foreground">
-            {rows().length} {plural(rows().length, 'бронь', 'брони', 'броней')}
-            {waiting().length ? ` · ждём ${waiting().length}` : ''} · гостей {rows().filter((x) => x.status !== 'cancelled').reduce((s, x) => s + x.guests, 0)}
-          </div>
-        </Show>
-        <Show when={!(list.loading() && !list.data())} fallback={<Skeleton lines={3} />}>
-          <Show when={rows().length > 0} fallback={<EmptyState icon="calendar" title="Броней на этот день нет" text={props.canWrite ? 'Гость звонит — нажмите «Бронь»: имя, телефон, время и стол.' : undefined} />}>
-            <div class={cardList}>
-              <For each={rows()}>
-                {(r) => {
-                  const late = () => r.status === 'booked' && new Date(r.startsAt).getTime() < now();
-                  return (
-                    <div {...cardItem()} style={{ opacity: r.status === 'cancelled' || r.status === 'no_show' ? 0.6 : 1 }}>
-                      <div class={itemMain}>
-                        <div class={itemTitle}>
-                          {formatTime(r.startsAt)}–{formatTime(r.endsAt)} · {r.customerName}
-                        </div>
-                        <div class={itemSub}>
-                          {r.guests} {plural(r.guests, 'гость', 'гостя', 'гостей')} · {r.tableName ?? 'стол не назначен'}
-                          {r.customerPhone ? ` · ${r.customerPhone}` : ''}
-                        </div>
-                        <Show when={r.note}>
-                          <div class={itemSub}>{r.note}</div>
-                        </Show>
-                        <Show when={r.status === 'cancelled' && r.cancelReason}>
-                          <div class={itemSub}>Отмена: {r.cancelReason}</div>
-                        </Show>
-                      </div>
-                      <div class={itemSide}>
-                        <Show when={late()} fallback={<Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>}>
-                          <Badge tone="warning">опаздывают</Badge>
-                        </Show>
-                        <Show when={props.canWrite && r.status === 'booked'}>
-                          <Button tone="success" size="sm" onClick={() => void arrive(r)} disabled={!r.tableId} title={r.tableId ? undefined : 'Сначала назначьте стол'}>
-                            Пришли
-                          </Button>
-                        </Show>
-                      </div>
-                      <Show when={props.canWrite && r.status === 'booked'}>
-                        <Menu
-                          label={r.customerName}
-                          items={[
-                            { label: 'Изменить', icon: 'edit', onClick: () => setEdit(r) },
-                            ...(late() ? [{ label: 'Не пришли', icon: 'alert' as const, onClick: () => void noShow(r) }] : []),
-                            { label: 'Отменить бронь', icon: 'trash', danger: true, onClick: () => void cancel(r) },
-                          ]}
-                        />
-                      </Show>
-                    </div>
-                  );
-                }}
-              </For>
+        <Busy on={list.changing()} class="flex flex-col gap-3.5">
+          <Show when={list.data() && rows().length > 0}>
+            <div class="text-[13px] text-muted-foreground">
+              {rows().length} {plural(rows().length, 'бронь', 'брони', 'броней')}
+              {waiting().length ? ` · ждём ${waiting().length}` : ''} · гостей {rows().filter((x) => x.status !== 'cancelled').reduce((s, x) => s + x.guests, 0)}
             </div>
           </Show>
-        </Show>
+          <Show when={!(list.loading() && !list.data())} fallback={<Skeleton lines={3} />}>
+            <Show when={rows().length > 0} fallback={<EmptyState icon="calendar" title="Броней на этот день нет" text={props.canWrite ? 'Гость звонит — нажмите «Бронь»: имя, телефон, время и стол.' : undefined} />}>
+              <div class={cardList}>
+                <For each={rows()}>
+                  {(r) => {
+                    const late = () => r.status === 'booked' && new Date(r.startsAt).getTime() < now();
+                    return (
+                      <div {...cardItem()} style={{ opacity: r.status === 'cancelled' || r.status === 'no_show' ? 0.6 : 1 }}>
+                        <div class={itemMain}>
+                          <div class={itemTitle}>
+                            {formatTime(r.startsAt)}–{formatTime(r.endsAt)} · {r.customerName}
+                          </div>
+                          <div class={itemSub}>
+                            {r.guests} {plural(r.guests, 'гость', 'гостя', 'гостей')} · {r.tableName ?? 'стол не назначен'}
+                            {r.customerPhone ? ` · ${r.customerPhone}` : ''}
+                          </div>
+                          <Show when={r.note}>
+                            <div class={itemSub}>{r.note}</div>
+                          </Show>
+                          <Show when={r.status === 'cancelled' && r.cancelReason}>
+                            <div class={itemSub}>Отмена: {r.cancelReason}</div>
+                          </Show>
+                        </div>
+                        <div class={itemSide}>
+                          <Show when={late()} fallback={<Badge tone={STATUS[r.status].tone}>{STATUS[r.status].label}</Badge>}>
+                            <Badge tone="warning">опаздывают</Badge>
+                          </Show>
+                          <Show when={props.canWrite && r.status === 'booked'}>
+                            <Button tone="success" size="sm" onClick={() => arrive(r)} disabled={!r.tableId} title={r.tableId ? undefined : 'Сначала назначьте стол'}>
+                              Пришли
+                            </Button>
+                          </Show>
+                        </div>
+                        <Show when={props.canWrite && r.status === 'booked'}>
+                          <Menu
+                            label={r.customerName}
+                            items={[
+                              { label: 'Изменить', icon: 'edit', onClick: () => setEdit(r) },
+                              ...(late() ? [{ label: 'Не пришли', icon: 'alert' as const, onClick: () => void noShow(r) }] : []),
+                              { label: 'Отменить бронь', icon: 'trash', danger: true, onClick: () => void cancel(r) },
+                            ]}
+                          />
+                        </Show>
+                      </div>
+                    );
+                  }}
+                </For>
+              </div>
+            </Show>
+          </Show>
+        </Busy>
       </Sheet>
       <Show when={edit()}>
         {(e) => (

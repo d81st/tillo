@@ -66,7 +66,7 @@ function SeriesForm(props: { view: NumberingView; onSaved: (v: NumberingView) =>
       </Field>
       <Switch checked={strict()} onChange={setStrict} label="Строго: вручную можно ввести только номер по шаблону и с датой дела" />
       <div class="flex flex-wrap gap-2">
-        <Button onClick={() => void save()} disabled={!changed() || pending()}>
+        <Button onClick={() => save()} disabled={!changed() || pending()}>
           Сохранить
         </Button>
         <Show when={v().pattern !== v().defaultPattern || v().reset !== v().defaultReset || v().strict}>

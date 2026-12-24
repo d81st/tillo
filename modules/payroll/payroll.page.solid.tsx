@@ -5,7 +5,7 @@ import DataTable, { type Column } from '@/solid/shared/DataTable.solid';
 import { createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
 import { useLocation, useNavigate } from '@/solid/shared/router';
 import { usePageRefresh } from '@/solid/shared/summary';
-import { Badge, Button, EmptyState, ErrorState, Menu, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '@/solid/shared/ui';
+import { Busy, Badge, Button, EmptyState, ErrorState, Menu, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, useAction, useConfirm } from '@/solid/shared/ui';
 import { KpiCard } from '@/core/reports/components/KpiCard.solid';
 import { rpc } from '@/shared/rpc';
 import type { EntryKind, PayrollEntry, PayrollRow, PayrollView } from './payroll.types';
@@ -189,91 +189,93 @@ export default function PayrollPage() {
           isCurrent={month() === current}
         />
       </Toolbar>
-      <div class="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-3">
-        <KpiCard icon="chart" label="Начислено" value={totals() ? formatUZS(totals()!.accrued) : '…'} footnote="оклады, смены, проценты, премии − штрафы" />
-        <KpiCard icon="cash" label="Выдано" value={totals() ? formatUZS(totals()!.paid) : '…'} footnote="авансы и выплаты" />
-        <KpiCard icon="wallet" tone={totals()?.due ? 'debt' : undefined} label="К выплате" value={totals() ? formatUZS(totals()!.due) : '…'} footnote={monthTitle(month()).toLowerCase()} />
-      </div>
-      <Show when={data.error()}>
-        <ErrorState message={data.error()} onRetry={data.refresh} />
-      </Show>
-      <Show
-        when={!(data.loading() && !data.data())}
-        fallback={<Skeleton lines={6} />}
-      >
+      <Busy on={data.changing()} class="flex flex-col gap-3">
+        <div class="grid grid-cols-1 gap-2.5 min-[600px]:grid-cols-3">
+          <KpiCard icon="chart" label="Начислено" value={totals() ? formatUZS(totals()!.accrued) : '…'} footnote="оклады, смены, проценты, премии − штрафы" />
+          <KpiCard icon="cash" label="Выдано" value={totals() ? formatUZS(totals()!.paid) : '…'} footnote="авансы и выплаты" />
+          <KpiCard icon="wallet" tone={totals()?.due ? 'debt' : undefined} label="К выплате" value={totals() ? formatUZS(totals()!.due) : '…'} footnote={monthTitle(month()).toLowerCase()} />
+        </div>
+        <Show when={data.error()}>
+          <ErrorState message={data.error()} onRetry={data.refresh} />
+        </Show>
         <Show
-          when={allRows().length > 0}
-          fallback={<EmptyState icon="users" title="Сотрудников нет" text="Добавьте сотрудников в разделе «Сотрудники» — здесь появится их зарплата." />}
+          when={!(data.loading() && !data.data())}
+          fallback={<Skeleton lines={6} />}
         >
           <Show
-            when={rows().length > 0}
-            fallback={<EmptyState icon="wallet" title="Оплата пока никому не задана" text="Задайте оклад, ставку за смену или процент — тогда здесь появится начисление." />}
+            when={allRows().length > 0}
+            fallback={<EmptyState icon="users" title="Сотрудников нет" text="Добавьте сотрудников в разделе «Сотрудники» — здесь появится их зарплата." />}
           >
             <Show
-              when={desktop()}
-              fallback={
-                <div class={cardList}>
-                  <For each={rows()}>
-                    {(r) => (
-                      <div {...cardItem()} style={{ opacity: r.isActive ? 1 : 0.7, 'flex-wrap': 'wrap' }}>
-                        <button type="button" class={cn(itemMain, 'text-left')} onClick={() => setOpenId(openId() === r.userId ? null : r.userId)} aria-expanded={openId() === r.userId}>
-                          <div class={itemTitle}>{r.name}</div>
-                          <div class={itemSub}>
-                            {roleText(r.role)} · начислено {formatUZS(r.accrued)}
-                          </div>
-                          <div class={itemSub}>
-                            к выплате: <DueCell r={r} />
-                          </div>
-                        </button>
-                        {actions(r)}
-                        <Show when={openId() === r.userId}>
-                          <div class="flex w-full flex-col gap-2 pt-2">
-                            <PayBreakdown r={r} />
-                            <EntryList entries={r.entries} onVoid={voidEntry} />
-                          </div>
-                        </Show>
-                      </div>
-                    )}
-                  </For>
-                </div>
-              }
+              when={rows().length > 0}
+              fallback={<EmptyState icon="wallet" title="Оплата пока никому не задана" text="Задайте оклад, ставку за смену или процент — тогда здесь появится начисление." />}
             >
-              <DataTable
-                rows={rows()}
-                rowKey={(r) => r.userId}
-                caption={`Зарплата: ${monthTitle(month())}`}
-                rowClass={(r) => (!r.isActive ? '[&>td]:opacity-60' : '')}
-                expand={(r) => (
-                  <div class="grid gap-4 min-[1100px]:grid-cols-[minmax(0,420px)_1fr]">
-                    <PayBreakdown r={r} />
-                    <div class="flex flex-col gap-2">
-                      <div class="flex flex-wrap gap-2">
-                        <Button tone="primary" size="sm" icon="cash" disabled={r.due <= 0} onClick={() => setEntry({ r, kind: 'payout' })}>
-                          Выплатить остаток
-                        </Button>
-                        <Button tone="secondary" size="sm" onClick={() => setEntry({ r, kind: 'advance' })}>
-                          Аванс
-                        </Button>
-                        <Button tone="secondary" size="sm" onClick={() => setEntry({ r, kind: 'bonus' })}>
-                          Премия
-                        </Button>
-                        <Button tone="secondary" size="sm" onClick={() => setEntry({ r, kind: 'penalty' })}>
-                          Штраф
-                        </Button>
-                        <Button tone="ghost" size="sm" icon="edit" onClick={() => setRates(r)}>
-                          Ставки
-                        </Button>
-                      </div>
-                      <EntryList entries={r.entries} onVoid={voidEntry} />
-                    </div>
+              <Show
+                when={desktop()}
+                fallback={
+                  <div class={cardList}>
+                    <For each={rows()}>
+                      {(r) => (
+                        <div {...cardItem()} style={{ opacity: r.isActive ? 1 : 0.7, 'flex-wrap': 'wrap' }}>
+                          <button type="button" class={cn(itemMain, 'text-left')} onClick={() => setOpenId(openId() === r.userId ? null : r.userId)} aria-expanded={openId() === r.userId}>
+                            <div class={itemTitle}>{r.name}</div>
+                            <div class={itemSub}>
+                              {roleText(r.role)} · начислено {formatUZS(r.accrued)}
+                            </div>
+                            <div class={itemSub}>
+                              к выплате: <DueCell r={r} />
+                            </div>
+                          </button>
+                          {actions(r)}
+                          <Show when={openId() === r.userId}>
+                            <div class="flex w-full flex-col gap-2 pt-2">
+                              <PayBreakdown r={r} />
+                              <EntryList entries={r.entries} onVoid={voidEntry} />
+                            </div>
+                          </Show>
+                        </div>
+                      )}
+                    </For>
                   </div>
-                )}
-                columns={columns}
-              />
+                }
+              >
+                <DataTable
+                  rows={rows()}
+                  rowKey={(r) => r.userId}
+                  caption={`Зарплата: ${monthTitle(month())}`}
+                  rowClass={(r) => (!r.isActive ? '[&>td]:opacity-60' : '')}
+                  expand={(r) => (
+                    <div class="grid gap-4 min-[1100px]:grid-cols-[minmax(0,420px)_1fr]">
+                      <PayBreakdown r={r} />
+                      <div class="flex flex-col gap-2">
+                        <div class="flex flex-wrap gap-2">
+                          <Button tone="primary" size="sm" icon="cash" disabled={r.due <= 0} onClick={() => setEntry({ r, kind: 'payout' })}>
+                            Выплатить остаток
+                          </Button>
+                          <Button tone="secondary" size="sm" onClick={() => setEntry({ r, kind: 'advance' })}>
+                            Аванс
+                          </Button>
+                          <Button tone="secondary" size="sm" onClick={() => setEntry({ r, kind: 'bonus' })}>
+                            Премия
+                          </Button>
+                          <Button tone="secondary" size="sm" onClick={() => setEntry({ r, kind: 'penalty' })}>
+                            Штраф
+                          </Button>
+                          <Button tone="ghost" size="sm" icon="edit" onClick={() => setRates(r)}>
+                            Ставки
+                          </Button>
+                        </div>
+                        <EntryList entries={r.entries} onVoid={voidEntry} />
+                      </div>
+                    </div>
+                  )}
+                  columns={columns}
+                />
+              </Show>
             </Show>
           </Show>
         </Show>
-      </Show>
+      </Busy>
       <Show when={idleCount() > 0}>
         <div class="flex flex-wrap items-center gap-2 text-[14px] text-muted-foreground">
           {showIdle() ? 'Показаны все сотрудники' : `Оплата не задана: ${idleCount()} ${plural(idleCount(), 'сотрудник', 'сотрудника', 'сотрудников')}`}

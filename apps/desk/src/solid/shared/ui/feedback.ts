@@ -4,6 +4,7 @@ import type { ConfirmFn } from '../../../shared/ui/feedback.types';
 import type { ToastApi } from '../../../shared/ui/feedback.types';
 import { useShell } from '../../shell';
 import { askShift } from '../shift';
+import { whileAsking, whileWriting } from './wait.solid';
 
 /** Уведомления оболочки (Sonner): на телефоне сверху, на компьютере справа внизу */
 export function useToast(): ToastApi {
@@ -12,7 +13,8 @@ export function useToast(): ToastApi {
 
 /** Подтверждение действия окном оболочки (с причиной, если она нужна) */
 export function useConfirm(): ConfirmFn {
-  return useShell().confirm;
+  const { confirm } = useShell();
+  return (o) => whileAsking(confirm(o));
 }
 
 /** Выполнить действие (как useAction): блокировка кнопки на время запроса, тост при успехе, ошибка — тостом */
@@ -32,7 +34,7 @@ export function useAction() {
     busy = true;
     setPending(true);
     try {
-      const r = await fn();
+      const r = await whileWriting(fn);
       if (opts.success) toast.success(opts.success);
       return r;
     } catch (err) {

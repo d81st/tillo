@@ -8,7 +8,7 @@ import { createDebounced, createLiveQuery, createMediaQuery } from '../../solid/
 import { useLocation, useNavigate } from '../../solid/shared/router';
 import { usePageRefresh } from '../../solid/shared/summary';
 import { Avatar, AvatarFallback } from '../../solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../../solid/shared/ui';
+import { Busy, Badge, Button, EmptyState, ErrorState, SearchBox, Skeleton, Toolbar, cardItem, cardList, cardListCols, hideNarrow, itemMain, itemSide, itemSub, itemTitle } from '../../solid/shared/ui';
 import CustomerCard from './components/CustomerCard.solid';
 import CustomerEditSheet from './components/CustomerEditSheet.solid';
 import { createCustomerModules } from './customers.modules.solid';
@@ -126,75 +126,77 @@ export default function CustomersPage() {
           <ErrorState message={data.error()} onRetry={data.refresh} />
         </div>
       </Show>
-      <div class={cn('mt-3', card() !== null && 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] lg:items-start lg:gap-4')}>
-        <div class={cn(card() !== null && 'max-lg:hidden', desktop() ? '' : cn(cardList, cardListCols))}>
-          <Show when={!(data.loading() && !data.data())} fallback={<Skeleton lines={5} />}>
-            <Show
-              when={rows().length > 0}
-              fallback={
-                <EmptyState
-                  icon="book"
-                  title={dq() ? 'Никого не нашли' : 'Клиентов пока нет'}
-                  text={withDebts() ? 'Добавьте клиента кнопкой «+ Клиент» или при записи долга — так история и долги привязываются к человеку.' : 'Добавьте клиента кнопкой «+ Клиент» — так визиты привязываются к человеку.'}
-                />
-              }
-            >
+      <Busy on={data.changing()}>
+        <div class={cn('mt-3', card() !== null && 'lg:grid lg:grid-cols-[minmax(0,1fr)_minmax(280px,380px)] lg:items-start lg:gap-4')}>
+          <div class={cn(card() !== null && 'max-lg:hidden', desktop() ? '' : cn(cardList, cardListCols))}>
+            <Show when={!(data.loading() && !data.data())} fallback={<Skeleton lines={5} />}>
               <Show
-                when={desktop()}
+                when={rows().length > 0}
                 fallback={
-                  <For each={rows()}>
-                    {(c) => (
-                      <button
-                        type="button"
-                        {...cardItem({ button: true })}
-                        onClick={async () => {
-                          // Клиент другого бизнеса группы: заводим его карточку здесь и открываем
-                          if (!c.fromGroup) return setCard(c.id);
-                          const r = await rpc.customers.adopt({ id: c.id }).catch(() => null);
-                          if (r) {
-                            void data.refresh();
-                            setCard(r.id);
-                          }
-                        }}
-                      >
-                        <Avatar class={hideNarrow}>
-                          <AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback>
-                        </Avatar>
-                        <div class={itemMain}>
-                          <div class={itemTitle}>{c.name}</div>
-                          <div class={itemSub}>
-                            {c.phone ? formatPhone(c.phone) : 'без телефона'}
-                            {mods()
-                              .map((m) => m.listSub?.(c) ?? '')
-                              .join('')}
-                            {c.fromGroup ? ` · из «${c.fromGroup}» — нажмите, чтобы завести карточку` : ''}
-                          </div>
-                        </div>
-                        <div class={itemSide}>
-                          <Show when={withDebts() && c.trustStatus !== 'normal'}>
-                            <TrustBadge status={c.trustStatus} />
-                          </Show>
-                          <Show when={withDebts() && c.debt > 0}>
-                            <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>
-                          </Show>
-                          <Show when={withDiscount() && c.defaultDiscountPct > 0}>
-                            <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>
-                          </Show>
-                        </div>
-                      </button>
-                    )}
-                  </For>
+                  <EmptyState
+                    icon="book"
+                    title={dq() ? 'Никого не нашли' : 'Клиентов пока нет'}
+                    text={withDebts() ? 'Добавьте клиента кнопкой «+ Клиент» или при записи долга — так история и долги привязываются к человеку.' : 'Добавьте клиента кнопкой «+ Клиент» — так визиты привязываются к человеку.'}
+                  />
                 }
               >
-                <DataTable caption="Клиенты" rows={rows()} rowKey={(c) => c.id} onOpen={(c) => setCard(c.id)} rowClass={(c) => (c.id === card() ? 'bg-[var(--accent-soft)]' : '')} columns={columns()} />
+                <Show
+                  when={desktop()}
+                  fallback={
+                    <For each={rows()}>
+                      {(c) => (
+                        <button
+                          type="button"
+                          {...cardItem({ button: true })}
+                          onClick={async () => {
+                            // Клиент другого бизнеса группы: заводим его карточку здесь и открываем
+                            if (!c.fromGroup) return setCard(c.id);
+                            const r = await rpc.customers.adopt({ id: c.id }).catch(() => null);
+                            if (r) {
+                              void data.refresh();
+                              setCard(r.id);
+                            }
+                          }}
+                        >
+                          <Avatar class={hideNarrow}>
+                            <AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback>
+                          </Avatar>
+                          <div class={itemMain}>
+                            <div class={itemTitle}>{c.name}</div>
+                            <div class={itemSub}>
+                              {c.phone ? formatPhone(c.phone) : 'без телефона'}
+                              {mods()
+                                .map((m) => m.listSub?.(c) ?? '')
+                                .join('')}
+                              {c.fromGroup ? ` · из «${c.fromGroup}» — нажмите, чтобы завести карточку` : ''}
+                            </div>
+                          </div>
+                          <div class={itemSide}>
+                            <Show when={withDebts() && c.trustStatus !== 'normal'}>
+                              <TrustBadge status={c.trustStatus} />
+                            </Show>
+                            <Show when={withDebts() && c.debt > 0}>
+                              <Badge tone="warning">долг {formatUZS(c.debt)}</Badge>
+                            </Show>
+                            <Show when={withDiscount() && c.defaultDiscountPct > 0}>
+                              <Badge tone="accent">−{c.defaultDiscountPct}%</Badge>
+                            </Show>
+                          </div>
+                        </button>
+                      )}
+                    </For>
+                  }
+                >
+                  <DataTable caption="Клиенты" rows={rows()} rowKey={(c) => c.id} onOpen={(c) => setCard(c.id)} rowClass={(c) => (c.id === card() ? 'bg-[var(--accent-soft)]' : '')} columns={columns()} />
+                </Show>
               </Show>
             </Show>
+          </div>
+          <Show when={card()} keyed>
+            {(id) => <CustomerCard inline customerId={id} onClose={() => setCard(null)} onChanged={() => void data.refresh()} />}
           </Show>
         </div>
-        <Show when={card()} keyed>
-          {(id) => <CustomerCard inline customerId={id} onClose={() => setCard(null)} onChanged={() => void data.refresh()} />}
-        </Show>
-      </div>
+      </Busy>
       <Show when={creating()}>
         <CustomerEditSheet
           customer={null}

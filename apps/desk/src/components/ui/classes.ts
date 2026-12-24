@@ -14,7 +14,8 @@ const brighter = 'not-disabled:hover:[filter:brightness(1.08)]';
 export const buttonCva = cva(
   [
     'inline-flex min-h-[var(--tap)] items-center justify-center gap-2 rounded-md border border-transparent px-4 text-[15px] font-bold tracking-[0.005em] whitespace-nowrap select-none',
-    '[transition:filter_0.15s,background_0.15s,transform_0.12s_var(--ease),box-shadow_0.2s] motion-reduce:transition-none',
+    // Непрозрачность — с задержкой: пока сервер отвечает быстро, соседние кнопки не моргают
+    '[transition:filter_0.15s,background_0.15s,transform_0.12s_var(--ease),box-shadow_0.2s,opacity_0.12s_0.15s] motion-reduce:transition-none',
     'not-disabled:active:[filter:brightness(1.15)] not-disabled:active:[transform:scale(0.97)] disabled:cursor-not-allowed disabled:opacity-50',
     'focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-primary',
   ],

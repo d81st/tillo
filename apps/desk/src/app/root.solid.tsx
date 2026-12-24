@@ -9,7 +9,7 @@ import {
   useRouterState,
   type AnyRoute,
 } from '@tanstack/solid-router';
-import { createEffect, createMemo, createSignal, ErrorBoundary, Match, on, onCleanup, Show, Suspense, Switch, type Component, type JSX } from 'solid-js';
+import { createEffect, createMemo, createSignal, ErrorBoundary, Match, on, onCleanup, onMount, Show, Suspense, Switch, type Component, type JSX } from 'solid-js';
 import { unwrap } from 'solid-js/store';
 import { applyBrand, loginPath } from '@/shared/brand.look';
 import { rpc } from '@/shared/rpc';
@@ -18,14 +18,14 @@ import { screens, type ScreenPage } from '../shared/screens';
 import type { ModuleKey, Permission, Summary } from '../shared/types';
 import { ShellContext, type Shell, type ShellAuth, type ShellLocation } from '../solid/shell';
 import { createLiveQuery, prefetchLive } from '../solid/shared/hooks';
-import { EmptyState, spinner } from '../solid/shared/ui';
+import { EmptyState, Skeleton } from '../solid/shared/ui';
+import { changeSite, SiteLine, SiteVeil, StartSign } from '../solid/shared/ui/wait.solid';
 import AppShell, { registerPageRefresh } from './AppShell.solid';
 import { ConfirmHost, confirm } from './confirm.solid';
 import IdleGuard from './IdleGuard.solid';
 import { registerScreens } from './modules';
 import { ScreenError } from './ScreenError.solid';
 import { session } from './session';
-import { loginPage } from './shell';
 import { Toaster, toast } from './toast.solid';
 import { Devtools } from './devtools';
 import { newBuildReady } from '../shared/update';
@@ -45,15 +45,17 @@ const routePath = (p: string) => p.replace(/:([A-Za-z]\w*)/g, '$$$1');
 
 /** Ожидание кода страницы: на весь экран (вход, окна без шапки) или на месте раздела (шапка и меню остаются) */
 const ScreenSpinner = () => (
-  <div class={loginPage}>
-    <span class={spinner} style={{ width: '32px', height: '32px' }} aria-label="Загрузка" />
+  <div class="start" role="status" aria-label="Загрузка">
+    <StartSign />
   </div>
 );
-const PageSpinner = () => (
-  <div class="flex flex-1 items-center justify-center py-16">
-    <span class={spinner} aria-label="Загрузка" />
-  </div>
-);
+const [opening, setOpening] = createSignal(0);
+/** Раздел открывается, а его код ещё едет: бледные строки на его месте и полоса сверху (раньше место было пустым) */
+function PageOpening() {
+  setOpening((n) => n + 1);
+  onCleanup(() => setOpening((n) => n - 1));
+  return <Skeleton lines={6} />;
+}
 
 /* ---------------------------- Сводка бизнеса и обновление раздела ---------------------------- */
 
@@ -156,7 +158,7 @@ const bareRoutes = PAGES.filter((p) => p.bare).map((p) => {
 const shellRoute = createRoute({
   getParentRoute: () => rootRoute,
   id: 'shell',
-  pendingComponent: PageSpinner,
+  pendingComponent: PageOpening,
   component: () => (
     <AppShell>
       <Outlet />
@@ -220,6 +222,7 @@ const router = createRouter({
   // Код раздела подгружается заранее, когда на ссылку навели мышь или поставили фокус
   defaultPreload: 'intent',
   // Ожидание кода показывается сразу и не задерживается — как Suspense у прежней оболочки
+  defaultPendingComponent: PageOpening,
   defaultPendingMs: 0,
   defaultPendingMinMs: 0,
 });
@@ -268,16 +271,20 @@ function Root() {
     refreshSummary: () => refreshSummary(),
     // Обновить раздел (жест «потянуть вниз») и сводку вместе
     setPageRefresh: (fn) => registerPageRefresh(fn ? async () => void (await Promise.all([fn(), refreshSummary()])) : null),
-    switchBusiness: session.switchBusiness,
-    enterBusiness: session.enterBusiness,
+    switchBusiness: (id, to) => changeSite('Открываю другой бизнес…', () => session.switchBusiness(id, to), { reload: true }),
+    enterBusiness: (token, to) => changeSite('Открываю бизнес…', () => session.enterBusiness(token, to), { reload: true }),
     login: session.login,
     loginCode: session.loginCode,
-    logout: session.logout,
+    logout: () => changeSite('Выхожу…', session.logout),
     reloadUser: session.reloadUser,
   };
   const u = () => session.user();
+  // Знак из index.html убираем здесь, где приложение уже рисует своё: в «экране загрузки» он мог бы остаться навсегда
+  onMount(() => document.getElementById('start')?.remove());
   return (
     <ShellContext.Provider value={shell}>
+      <SiteLine opening={opening() > 0} />
+      <SiteVeil />
       <ErrorBoundary fallback={(err, reset) => <ScreenError full error={err} reset={reset} />}>
         <Suspense fallback={<ScreenSpinner />}>
         <Switch>

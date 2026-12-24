@@ -9,7 +9,7 @@ import DatePicker from '../../solid/shared/DatePicker.solid';
 import { useAuth } from '../../solid/shared/auth';
 import { createLiveQuery, createStoredSignal } from '../../solid/shared/hooks';
 import { usePageRefresh, useSummary } from '../../solid/shared/summary';
-import { Button, Chips, ErrorState, Field, SkeletonGrid, Toolbar, periodPanel } from '../../solid/shared/ui';
+import { Busy, Button, Chips, ErrorState, Field, SkeletonGrid, Toolbar, periodPanel } from '../../solid/shared/ui';
 import { createReportScreens, ReportBody } from './components/ReportBody.solid';
 import { exportCsv, type ReportModules } from './reports.csv';
 import type { Report } from './reports.types';
@@ -142,18 +142,20 @@ export default function ReportsPage() {
           <ErrorState message={rep.error()} onRetry={rep.refresh} />
         </div>
       </Show>
-      <Show
-        when={!(rep.loading() && !r())}
-        fallback={
-          <div class="mt-3">
-            <SkeletonGrid count={4} class="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4" />
-          </div>
-        }
-      >
-        <Show when={r()}>
-          {(x) => <ReportBody r={x()} m={m()} query={query()} prevWord={prevWord()} />}
+      <Busy on={rep.changing()}>
+        <Show
+          when={!(rep.loading() && !r())}
+          fallback={
+            <div class="mt-3">
+              <SkeletonGrid count={4} class="grid grid-cols-2 gap-2.5 min-[720px]:grid-cols-4" />
+            </div>
+          }
+        >
+          <Show when={r()}>
+            {(x) => <ReportBody r={x()} m={m()} query={query()} prevWord={prevWord()} />}
+          </Show>
         </Show>
-      </Show>
+      </Busy>
     </div>
   );
 }

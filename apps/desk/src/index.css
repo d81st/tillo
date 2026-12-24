@@ -222,6 +222,49 @@
   input, select, textarea { font: inherit; color: inherit; }
   a { color: var(--accent); }
 
+  /* ==================== Ожидание (учебник, глава 73) ====================
+     В слое base: положение кнопки (absolute и т. п.) задают утилиты, они сильнее */
+  @keyframes run-line { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+  @keyframes creep { from { transform: scaleX(0); } }
+  @keyframes late-in { from { opacity: 0; } }
+  /* Кнопка занята: линия по нижнему краю, ширина и подпись не меняются */
+  .is-busy { position: relative; overflow: hidden; cursor: progress; }
+  .is-busy::after {
+    content: '';
+    position: absolute;
+    left: 0;
+    bottom: 0;
+    width: 40%;
+    height: 3px;
+    border-radius: 99px;
+    background: currentColor;
+    animation: run-line 1s ease-in-out infinite;
+  }
+  /* Полоса у верхнего края: растёт всё медленнее, в конце добегает и гаснет */
+  .site-line {
+    position: fixed;
+    inset: 0 0 auto;
+    height: 3px;
+    z-index: 150;
+    pointer-events: none;
+    background: var(--accent);
+    transform-origin: left;
+    transform: scaleX(0.94);
+    animation: creep 12s cubic-bezier(0.05, 0.75, 0.25, 1);
+  }
+  .site-line.end { animation: none; transform: none; opacity: 0; transition: transform 0.15s ease-out, opacity 0.2s ease 0.12s; }
+  /* Пока едет код сайта (index.html) и поднимается вход: один и тот же знак. Быстро приехал — не показывается вовсе */
+  .start { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; animation: late-in 0.3s ease-out 0.15s backwards; }
+  .start-sign { display: block; width: 40px; height: 40px; border-radius: 50%; border: 3px solid var(--accent-soft); border-top-color: var(--accent); animation: spin 0.8s linear infinite; }
+  .start-slow { color: var(--muted); font-size: 14px; text-align: center; padding: 0 24px; animation: late-in 0.3s ease-out 8s backwards; }
+  /* Бледные строки не мелькают, если данные пришли сразу */
+  [data-loading] { animation: late-in 0.2s ease-out 0.15s backwards; }
+  @media (prefers-reduced-motion: reduce) {
+    .is-busy::after { width: 100%; animation: none; }
+    .site-line { animation: none; }
+    .start-sign { animation-duration: 3s; }
+  }
+
   /* ==================== Печать ==================== */
   @media print {
     :root { --bg: #fff; --surface: #fff; --surface-2: #f4f4f4; --surface-3: #eee; --text: #000; --muted: #444; --border: #ccc; }

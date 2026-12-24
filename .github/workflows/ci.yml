@@ -74,6 +74,9 @@ jobs:
       - name: ESLint
         working-directory: apps/desk
         run: npm run lint
+      - name: Тесты экранов
+        working-directory: apps/desk
+        run: npm test
       - name: ESLint модулей (modules/)
         working-directory: modules
         run: npx eslint .

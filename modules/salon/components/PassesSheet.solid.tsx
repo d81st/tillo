@@ -65,10 +65,10 @@ export default function PassesSheet(props: { services: SalonService[]; onClose: 
         <Show when={sell()}>
           <CustomerPicker value={customer()} onChange={setCustomer} label="Кому продать" />
           <div class="flex gap-2">
-            <Button tone="primary" disabled={pending() || !planId()} onClick={() => void sellTo('cash')}>
+            <Button tone="primary" disabled={pending() || !planId()} onClick={() => sellTo('cash')}>
               Наличные
             </Button>
-            <Button disabled={pending() || !planId()} onClick={() => void sellTo('card')}>
+            <Button disabled={pending() || !planId()} onClick={() => sellTo('card')}>
               Карта
             </Button>
           </div>
@@ -93,7 +93,7 @@ export default function PassesSheet(props: { services: SalonService[]; onClose: 
                 <For each={props.services.filter((s) => s.isActive)}>{(s) => <option value={s.id}>{s.name}</option>}</For>
               </select>
             </Field>
-            <Button tone="secondary" disabled={pending() || !name().trim()} onClick={() => void addPlan()}>
+            <Button tone="secondary" disabled={pending() || !name().trim()} onClick={() => addPlan()}>
               Добавить тариф
             </Button>
           </div>

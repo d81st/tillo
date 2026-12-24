@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { PUBLIC_DIR } from '../paths.js';
@@ -12,12 +13,22 @@ import { config } from '../config.js';
  * файлы экрана, «не найдено»). Отдельным файлом, чтобы маршруты модулей не тянули server.ts.
  */
 
+/** Встроенный в index.html код (тема до первого кадра) разрешён по отпечатку: чужой или изменённый браузер не выполнит */
+export function inlineScripts(publicDir: string): string[] {
+  try {
+    const html = readFileSync(join(publicDir, 'index.html'), 'utf8');
+    return [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => `'sha256-${createHash('sha256').update(m[1]).digest('base64')}'`);
+  } catch {
+    return []; // экраны не собраны
+  }
+}
+
 /** Заголовки защиты: helmet (CSP и др.) */
 const securityHeaders = helmet({
   contentSecurityPolicy: {
     useDefaults: true,
     directives: {
-      'script-src': ["'self'"],
+      'script-src': ["'self'", ...inlineScripts(PUBLIC_DIR)],
       // blob: — фото и вложения открываются из загруженного браузером файла (адрес с токеном в <img> не встанет)
       'img-src': ["'self'", 'data:', 'blob:'],
       'connect-src': ["'self'"],

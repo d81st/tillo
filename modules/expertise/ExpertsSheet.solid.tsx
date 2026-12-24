@@ -51,7 +51,7 @@ export default function ExpertsSheet(props: { onClose: () => void; onChanged: ()
         <Field label="Новый эксперт" error={form.of('name')}>
           <div class="flex gap-2">
             <Input type="text" value={name()} maxLength={100} placeholder="Фамилия Имя" onInput={(e) => setName(e.currentTarget.value)} onKeyDown={(e) => e.key === 'Enter' && void add()} />
-            <Button onClick={() => void add()} disabled={pending()}>
+            <Button onClick={() => add()} disabled={pending()}>
               Добавить
             </Button>
           </div>
@@ -81,7 +81,7 @@ export default function ExpertsSheet(props: { onClose: () => void; onChanged: ()
                               Переименовать
                             </Button>
                             <Show when={!e.userLinked && e.cases === 0}>
-                              <Button size="sm" tone="ghost" onClick={() => void remove(e)}>
+                              <Button size="sm" tone="ghost" onClick={() => remove(e)}>
                                 Удалить
                               </Button>
                             </Show>
@@ -91,7 +91,7 @@ export default function ExpertsSheet(props: { onClose: () => void; onChanged: ()
                     >
                       <div class="flex gap-2">
                         <Input type="text" value={editing()?.name ?? ''} maxLength={100} onInput={(ev) => setEditing({ id: e.id, name: ev.currentTarget.value })} aria-label="Имя эксперта" />
-                        <Button size="sm" onClick={() => void save(e, { name: (editing()?.name ?? '').trim() })} disabled={pending() || !(editing()?.name ?? '').trim()}>
+                        <Button size="sm" onClick={() => save(e, { name: (editing()?.name ?? '').trim() })} disabled={pending() || !(editing()?.name ?? '').trim()}>
                           Сохранить
                         </Button>
                         <Button size="sm" tone="ghost" onClick={() => setEditing(null)}>

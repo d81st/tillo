@@ -8,7 +8,7 @@ import DataTable from '@/solid/shared/DataTable.solid';
 import { createDebounced, createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';
 import { usePageRefresh } from '@/solid/shared/summary';
-import { Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '@/solid/shared/ui';
+import { Busy, Button, Chips, EmptyState, ErrorState, SearchBox, Sheet, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSub, itemTitle, kvGrid } from '@/solid/shared/ui';
 import { rpc } from '@/shared/rpc';
 import { actionLabel, dayLabel, json, kindOf, PAGE, TONE } from './audit.labels.solid';
 import type { AuditEntry as AuditRow } from './audit.types';
@@ -90,92 +90,94 @@ export default function AuditPage() {
           <ErrorState message={data.error()} onRetry={data.refresh} />
         </div>
       </Show>
-      <div class={cn(cardList, 'mt-3')}>
-        <Show
-          when={!(data.loading() && !data.data())}
-          fallback={<Skeleton lines={6} />}
-        >
-          <Show when={rows().length > 0} fallback={<EmptyState icon="shield" title="Записей нет" />}>
-            <Show
-              when={desktop()}
-              fallback={
-                <For each={rows()}>
-                  {(r) => (
-                    <button type="button" {...cardItem({ button: true })} onClick={() => setOpen(r)}>
-                      <div class={itemMain}>
-                        <div class={itemTitle}>{actionLabel(r.action)}</div>
-                        <div class={itemSub}>
-                          {formatDateTime(r.createdAt)} · {r.user ?? 'система'}
-                          {r.entityId ? ` · ${kindOf(r.entity).label.toLowerCase()} №${r.entityId}` : ''}
+      <Busy on={data.changing()}>
+        <div class={cn(cardList, 'mt-3')}>
+          <Show
+            when={!(data.loading() && !data.data())}
+            fallback={<Skeleton lines={6} />}
+          >
+            <Show when={rows().length > 0} fallback={<EmptyState icon="shield" title="Записей нет" />}>
+              <Show
+                when={desktop()}
+                fallback={
+                  <For each={rows()}>
+                    {(r) => (
+                      <button type="button" {...cardItem({ button: true })} onClick={() => setOpen(r)}>
+                        <div class={itemMain}>
+                          <div class={itemTitle}>{actionLabel(r.action)}</div>
+                          <div class={itemSub}>
+                            {formatDateTime(r.createdAt)} · {r.user ?? 'система'}
+                            {r.entityId ? ` · ${kindOf(r.entity).label.toLowerCase()} №${r.entityId}` : ''}
+                          </div>
+                          <Show when={r.note}>
+                            <div class={itemSub}>«{r.note}»</div>
+                          </Show>
                         </div>
-                        <Show when={r.note}>
-                          <div class={itemSub}>«{r.note}»</div>
-                        </Show>
-                      </div>
-                      <Icon name="chevronRight" size={20} />
-                    </button>
+                        <Icon name="chevronRight" size={20} />
+                      </button>
+                    )}
+                  </For>
+                }
+              >
+                <For each={days()}>
+                  {(day) => (
+                    <section class="mb-[14px] flex flex-col gap-2">
+                      <div class="text-[12.5px] font-extrabold uppercase tracking-[0.05em] text-muted-foreground">{dayLabel(day)}</div>
+                      <DataTable
+                        rows={rows().filter((r) => isoDate(new Date(r.createdAt)) === day)}
+                        rowKey={(r) => r.id}
+                        caption={`Журнал за ${dayLabel(day)}`}
+                        expand={(r) => <Changes r={r} />}
+                        columns={[
+                          { key: 't', title: 'Время', width: '76px', render: (r) => <span class="text-muted-foreground tabular-nums">{formatTime(r.createdAt)}</span> },
+                          {
+                            key: 'a',
+                            title: 'Действие',
+                            render: (r) => {
+                              const k = kindOf(r.entity);
+                              return (
+                                <span class="inline-flex min-w-0 items-center gap-2.5 [&_b]:font-bold">
+                                  <span class={`grid size-7 flex-none place-items-center rounded-[8px] ${TONE[k.tone] ?? TONE.muted}`} aria-hidden="true">
+                                    <Icon name={k.icon} size={16} />
+                                  </span>
+                                  <b>{actionLabel(r.action)}</b>
+                                </span>
+                              );
+                            },
+                          },
+                          { key: 'u', title: 'Кто', width: '18%', render: (r) => r.user ?? <span class="text-faint">система</span> },
+                          {
+                            key: 'o',
+                            title: 'Объект',
+                            width: '15%',
+                            render: (r) => (
+                              <span class="text-muted-foreground">
+                                {kindOf(r.entity).label}
+                                {r.entityId ? ` #${r.entityId}` : ''}
+                              </span>
+                            ),
+                          },
+                          {
+                            key: 'n',
+                            title: 'Причина',
+                            width: '26%',
+                            render: (r) => (r.note ? <span class="line-clamp-2 text-[13px] text-muted-foreground">«{r.note}»</span> : <span class="text-faint">—</span>),
+                          },
+                        ]}
+                      />
+                    </section>
                   )}
                 </For>
-              }
-            >
-              <For each={days()}>
-                {(day) => (
-                  <section class="mb-[14px] flex flex-col gap-2">
-                    <div class="text-[12.5px] font-extrabold uppercase tracking-[0.05em] text-muted-foreground">{dayLabel(day)}</div>
-                    <DataTable
-                      rows={rows().filter((r) => isoDate(new Date(r.createdAt)) === day)}
-                      rowKey={(r) => r.id}
-                      caption={`Журнал за ${dayLabel(day)}`}
-                      expand={(r) => <Changes r={r} />}
-                      columns={[
-                        { key: 't', title: 'Время', width: '76px', render: (r) => <span class="text-muted-foreground tabular-nums">{formatTime(r.createdAt)}</span> },
-                        {
-                          key: 'a',
-                          title: 'Действие',
-                          render: (r) => {
-                            const k = kindOf(r.entity);
-                            return (
-                              <span class="inline-flex min-w-0 items-center gap-2.5 [&_b]:font-bold">
-                                <span class={`grid size-7 flex-none place-items-center rounded-[8px] ${TONE[k.tone] ?? TONE.muted}`} aria-hidden="true">
-                                  <Icon name={k.icon} size={16} />
-                                </span>
-                                <b>{actionLabel(r.action)}</b>
-                              </span>
-                            );
-                          },
-                        },
-                        { key: 'u', title: 'Кто', width: '18%', render: (r) => r.user ?? <span class="text-faint">система</span> },
-                        {
-                          key: 'o',
-                          title: 'Объект',
-                          width: '15%',
-                          render: (r) => (
-                            <span class="text-muted-foreground">
-                              {kindOf(r.entity).label}
-                              {r.entityId ? ` #${r.entityId}` : ''}
-                            </span>
-                          ),
-                        },
-                        {
-                          key: 'n',
-                          title: 'Причина',
-                          width: '26%',
-                          render: (r) => (r.note ? <span class="line-clamp-2 text-[13px] text-muted-foreground">«{r.note}»</span> : <span class="text-faint">—</span>),
-                        },
-                      ]}
-                    />
-                  </section>
-                )}
-              </For>
+              </Show>
             </Show>
           </Show>
-        </Show>
-        <Show when={data.data() && rows().length < data.data()!.total}>
-          <Button tone="secondary" block onClick={() => setLimit(limit() + PAGE)}>
-            Показать ещё
-          </Button>
-        </Show>
-      </div>
+          <Show when={data.data() && rows().length < data.data()!.total}>
+            <Button tone="secondary" block onClick={() => setLimit(limit() + PAGE)}>
+              Показать ещё
+            </Button>
+          </Show>
+        </div>
+      </Busy>
       <Show when={open()}>
         {(r) => (
           <Sheet title={actionLabel(r().action)} onClose={() => setOpen(null)}>

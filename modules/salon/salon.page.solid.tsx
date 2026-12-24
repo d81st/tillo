@@ -5,7 +5,7 @@ import { useAuth } from '@/solid/shared/auth';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Icon } from '@/solid/shared/icons.solid';
 import { usePageRefresh } from '@/solid/shared/summary';
-import { Badge, Button, EmptyState, ErrorState, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, sectionTitle } from '@/solid/shared/ui';
+import { Busy, Badge, Button, EmptyState, ErrorState, PeriodNav, Skeleton, Toolbar, cardItem, cardList, itemMain, itemSide, itemSub, itemTitle, kpi, kpiLabel, kpiSub, kpiValue, sectionTitle } from '@/solid/shared/ui';
 import { VISIT_STATUS } from './salon.status';
 import type { MasterEarning, Visit } from './salon.types';
 import GiftSheet from './components/GiftSheet.solid';
@@ -145,98 +145,100 @@ export default function SalonPage() {
       <Show when={day.error()}>
         <ErrorState message={day.error()} onRetry={day.refresh} />
       </Show>
-      <Show when={!(day.loading() && !day.data())} fallback={<Skeleton lines={6} />}>
-        <Show when={isToday() && (inService().length > 0 || toPay().length > 0)}>
-          <div class={sectionTitle}>
-            <Icon name="scissors" size={20} /> Сейчас
-          </div>
-          <div class={cardList}>
-            <For each={toPay()}>{(v) => row(v, () => <b class="tabular-nums">{formatUZS(v.servicesAmount + v.productsAmount)}</b>)}</For>
-            <For each={inService()}>{(v) => row(v, () => (v.startedAt ? <span class="text-[13px] text-muted-foreground">с {formatTime(v.startedAt)}</span> : null))}</For>
-          </div>
-        </Show>
-
-        <Show when={isToday()}>
-          <div class={sectionTitle}>
-            <Icon name="users" size={20} /> Живая очередь
-            <Show when={queue().length > 0}>
-              <span class="text-muted-foreground">{queue().length}</span>
-            </Show>
-          </div>
-          <Show when={queue().length > 0} fallback={<div class="text-[14px] text-muted-foreground">Очереди нет. Пришёл клиент без записи — «В очередь».</div>}>
+      <Busy on={day.changing()} class="flex flex-col gap-2.5">
+        <Show when={!(day.loading() && !day.data())} fallback={<Skeleton lines={6} />}>
+          <Show when={isToday() && (inService().length > 0 || toPay().length > 0)}>
+            <div class={sectionTitle}>
+              <Icon name="scissors" size={20} /> Сейчас
+            </div>
             <div class={cardList}>
-              <For each={queue()}>
-                {(v, i) => (
-                  <button type="button" {...cardItem({ button: true })} onClick={() => open(v)}>
-                    <span class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 font-mono font-bold">{i() + 1}</span>
-                    <div class={itemMain}>
-                      <div class={itemTitle}>{v.customerName ?? 'Клиент'}</div>
-                      <div class={itemSub}>
-                        {v.masterName ? `к мастеру ${v.masterName}` : 'к любому мастеру'} · ждёт с {formatTime(v.queuedAt)}
-                        {v.items.length ? ` · ${servicesLine(v)}` : ''}
+              <For each={toPay()}>{(v) => row(v, () => <b class="tabular-nums">{formatUZS(v.servicesAmount + v.productsAmount)}</b>)}</For>
+              <For each={inService()}>{(v) => row(v, () => (v.startedAt ? <span class="text-[13px] text-muted-foreground">с {formatTime(v.startedAt)}</span> : null))}</For>
+            </div>
+          </Show>
+
+          <Show when={isToday()}>
+            <div class={sectionTitle}>
+              <Icon name="users" size={20} /> Живая очередь
+              <Show when={queue().length > 0}>
+                <span class="text-muted-foreground">{queue().length}</span>
+              </Show>
+            </div>
+            <Show when={queue().length > 0} fallback={<div class="text-[14px] text-muted-foreground">Очереди нет. Пришёл клиент без записи — «В очередь».</div>}>
+              <div class={cardList}>
+                <For each={queue()}>
+                  {(v, i) => (
+                    <button type="button" {...cardItem({ button: true })} onClick={() => open(v)}>
+                      <span class="grid size-9 shrink-0 place-items-center rounded-full bg-surface-2 font-mono font-bold">{i() + 1}</span>
+                      <div class={itemMain}>
+                        <div class={itemTitle}>{v.customerName ?? 'Клиент'}</div>
+                        <div class={itemSub}>
+                          {v.masterName ? `к мастеру ${v.masterName}` : 'к любому мастеру'} · ждёт с {formatTime(v.queuedAt)}
+                          {v.items.length ? ` · ${servicesLine(v)}` : ''}
+                        </div>
                       </div>
-                    </div>
-                  </button>
-                )}
+                    </button>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Show>
+
+          <div class={sectionTitle}>
+            <Icon name="calendar" size={20} /> Записи
+          </div>
+          <Show
+            when={shownMasters().length > 0}
+            fallback={
+              <EmptyState
+                icon="calendar"
+                title={masterList().length ? 'Записей нет' : 'Мастеров пока нет'}
+                text={masterList().length ? 'Запишите клиента к мастеру на время — «Записать».' : 'Отметьте сотрудников мастерами в «Сотрудниках», а услуги добавьте в «Настройки → Услуги».'}
+              />
+            }
+          >
+            <div class="grid gap-3 min-[900px]:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
+              <For each={shownMasters()}>
+                {(m) => {
+                  const items = () => booked().filter((v) => v.masterId === m.id);
+                  return (
+                    <section class="flex flex-col gap-2">
+                      <div class="flex items-center justify-between gap-2">
+                        <span class="flex min-w-0 flex-col">
+                          <b class="truncate">{m.name}</b>
+                          {/* Часы на этот день по графику; выходной — сразу видно */}
+                          <span class={cn('text-[12.5px]', m.hours ? 'text-muted-foreground' : 'text-money-debt')}>
+                            {m.hours ? `${m.hours.from}–${m.hours.to}` : 'выходной'}
+                            {m.hoursNote ? ` · ${m.hoursNote}` : ''}
+                          </span>
+                        </span>
+                        <span class={cn('shrink-0 text-[13px]', m.busyVisitId ? 'text-money-in' : 'text-muted-foreground')}>
+                          {isToday() ? (m.busyVisitId ? 'с клиентом' : m.hours ? 'свободен' : '') : ''}
+                          {items().length ? `${isToday() && (m.busyVisitId || m.hours) ? ' · ' : ''}${items().filter((v) => v.status === 'booked').length} впереди` : ''}
+                        </span>
+                      </div>
+                      <Show when={items().length > 0} fallback={<div class="text-[14px] text-muted-foreground">Записей нет</div>}>
+                        <div class={cardList}>
+                          <For each={items()}>{(v) => row(v, () => (v.durationMin ? <span class="text-[13px] text-muted-foreground">{formatDuration(v.durationMin)}</span> : null))}</For>
+                        </div>
+                      </Show>
+                    </section>
+                  );
+                }}
               </For>
             </div>
           </Show>
-        </Show>
 
-        <div class={sectionTitle}>
-          <Icon name="calendar" size={20} /> Записи
-        </div>
-        <Show
-          when={shownMasters().length > 0}
-          fallback={
-            <EmptyState
-              icon="calendar"
-              title={masterList().length ? 'Записей нет' : 'Мастеров пока нет'}
-              text={masterList().length ? 'Запишите клиента к мастеру на время — «Записать».' : 'Отметьте сотрудников мастерами в «Сотрудниках», а услуги добавьте в «Настройки → Услуги».'}
-            />
-          }
-        >
-          <div class="grid gap-3 min-[900px]:grid-cols-[repeat(auto-fill,minmax(340px,1fr))]">
-            <For each={shownMasters()}>
-              {(m) => {
-                const items = () => booked().filter((v) => v.masterId === m.id);
-                return (
-                  <section class="flex flex-col gap-2">
-                    <div class="flex items-center justify-between gap-2">
-                      <span class="flex min-w-0 flex-col">
-                        <b class="truncate">{m.name}</b>
-                        {/* Часы на этот день по графику; выходной — сразу видно */}
-                        <span class={cn('text-[12.5px]', m.hours ? 'text-muted-foreground' : 'text-money-debt')}>
-                          {m.hours ? `${m.hours.from}–${m.hours.to}` : 'выходной'}
-                          {m.hoursNote ? ` · ${m.hoursNote}` : ''}
-                        </span>
-                      </span>
-                      <span class={cn('shrink-0 text-[13px]', m.busyVisitId ? 'text-money-in' : 'text-muted-foreground')}>
-                        {isToday() ? (m.busyVisitId ? 'с клиентом' : m.hours ? 'свободен' : '') : ''}
-                        {items().length ? `${isToday() && (m.busyVisitId || m.hours) ? ' · ' : ''}${items().filter((v) => v.status === 'booked').length} впереди` : ''}
-                      </span>
-                    </div>
-                    <Show when={items().length > 0} fallback={<div class="text-[14px] text-muted-foreground">Записей нет</div>}>
-                      <div class={cardList}>
-                        <For each={items()}>{(v) => row(v, () => (v.durationMin ? <span class="text-[13px] text-muted-foreground">{formatDuration(v.durationMin)}</span> : null))}</For>
-                      </div>
-                    </Show>
-                  </section>
-                );
-              }}
-            </For>
-          </div>
+          <Show when={walkInsDone().length > 0}>
+            <div class={sectionTitle}>
+              <Icon name="check" size={20} /> Обслужены без записи
+            </div>
+            <div class={cardList}>
+              <For each={walkInsDone()}>{(v) => row(v, () => <b class="tabular-nums">{formatUZS(v.totalDue ?? 0)}</b>)}</For>
+            </div>
+          </Show>
         </Show>
-
-        <Show when={walkInsDone().length > 0}>
-          <div class={sectionTitle}>
-            <Icon name="check" size={20} /> Обслужены без записи
-          </div>
-          <div class={cardList}>
-            <For each={walkInsDone()}>{(v) => row(v, () => <b class="tabular-nums">{formatUZS(v.totalDue ?? 0)}</b>)}</For>
-          </div>
-        </Show>
-      </Show>
+      </Busy>
 
       <Show when={creating()}>
         {(kind) => (

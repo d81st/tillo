@@ -61,10 +61,10 @@ export default function TelegramOrdersSheet(props: { onClose: () => void }) {
                 <Field label="Ссылка для клиентов" hint="Отправьте в Instagram, WhatsApp, напечатайте QR-кодом. Ссылка открывает бота сразу на вашем каталоге.">
                   <div class="flex gap-2">
                     <Input type="text" readOnly value={s().orderLink ?? ''} onFocus={(e) => e.currentTarget.select()} class="min-w-0 flex-1 font-mono text-[13px]" />
-                    <Button tone="secondary" icon="copy" onClick={() => void copy()}>
+                    <Button tone="secondary" icon="copy" onClick={() => copy()}>
                       <span class="max-[480px]:hidden">Копировать</span>
                     </Button>
-                    <Button tone="secondary" icon="send" onClick={() => void share()} aria-label="Поделиться" />
+                    <Button tone="secondary" icon="send" onClick={() => share()} aria-label="Поделиться" />
                   </div>
                 </Field>
               </Show>

@@ -95,7 +95,7 @@ export default function CafePage() {
     return (
       <button
         type="button"
-        onClick={() => void openTable(t)}
+        onClick={() => openTable(t)}
         disabled={!o() && !waiter()}
         class={cn(
           'relative flex min-h-[112px] flex-col items-start gap-1 rounded-lg border p-3 text-left transition-colors',
@@ -151,7 +151,7 @@ export default function CafePage() {
           Брони{reservations().length ? ` · ${reservations().length}` : ''}
         </Button>
         <Show when={waiter()}>
-          <Button tone="primary" size="sm" icon="plus" onClick={() => void newTakeaway()}>
+          <Button tone="primary" size="sm" icon="plus" onClick={() => newTakeaway()}>
             С собой
           </Button>
         </Show>

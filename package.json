@@ -13,7 +13,7 @@
     "dev:desk": "npm run dev --workspace @tillo/desk",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "lint": "npm run lint --workspaces --if-present",
-    "test": "npm test --workspace @tillo/hub && npm test --workspace @tillo/rpc && npm test --workspace @tillo/contract",
+    "test": "npm test --workspace @tillo/hub && npm test --workspace @tillo/desk && npm test --workspace @tillo/rpc && npm test --workspace @tillo/contract",
     "build": "bash scripts/build.sh",
     "knip": "knip --no-progress"
   },

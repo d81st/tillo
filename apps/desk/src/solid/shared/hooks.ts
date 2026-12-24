@@ -18,6 +18,8 @@ export interface LiveQuery<T> {
   error: Accessor<string>;
   loading: Accessor<boolean>;
   updatedAt: Accessor<number | null>;
+  /** Сменили период, фильтр или день, а ответа ещё нет: на экране пока прежние данные — обернуть место в Busy (глава 73) */
+  changing: Accessor<boolean>;
   refresh: () => Promise<void>;
   setData: (d: T) => void;
 }
@@ -114,6 +116,7 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
   const [error, setError] = createSignal('');
   const [loading, setLoading] = createSignal(true);
   const [updatedAt, setUpdatedAt] = createSignal<number | null>(null);
+  const [changing, setChanging] = createSignal(false);
   const key = opts.key ?? 'id';
   const own = ++instances;
 
@@ -146,7 +149,10 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
       setError(r.error ? errorMessage(r.error) : '');
       // Загрузка — пока для нынешнего источника нет ни данных, ни ответа (прежние данные остаются на экране)
       setLoading(r.status === 'pending');
+      // Новый период не загрузился: прежние числа под его заголовком — неправда, лучше пусто и ошибка
+      if (changing() && r.status === 'error' && r.data === undefined) setStore('value', null);
     }
+    if (r.status !== 'pending') setChanging(false);
     // Перемена пришла во время запроса — после него ещё раз
     if (wasFetching && !r.isFetching && again) {
       again = false;
@@ -171,6 +177,7 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
         // Новый источник — свой запрос; ответ на прежний к экрану уже не придёт
         again = false;
         observer.setOptions(optionsFor(s));
+        setChanging(store.value !== null && observer.getCurrentResult().status === 'pending');
       },
       { defer: true },
     ),
@@ -222,7 +229,7 @@ export function createLiveQuery<T, S = true>(opts: LiveQueryOptions<T, S>): Live
     window.removeEventListener('offline', sync);
   });
 
-  return { data: () => store.value, error, loading, updatedAt, refresh, setData: (d) => queryClient.setQueryData(optionsFor(current).queryKey, d) };
+  return { data: () => store.value, error, loading, updatedAt, changing, refresh, setData: (d) => queryClient.setQueryData(optionsFor(current).queryKey, d) };
 }
 
 /**

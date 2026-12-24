@@ -76,10 +76,10 @@ export default function TestPayPage() {
                     when={closed()}
                     fallback={
                       <div class="flex flex-col gap-2">
-                        <button type="button" disabled={busy()} onClick={() => void act('pay')} class="min-h-12 rounded-xl bg-[#1d6ef5] px-4 text-[16px] font-semibold text-white disabled:opacity-60">
+                        <button type="button" disabled={busy()} onClick={() => act('pay')} class="min-h-12 rounded-xl bg-[#1d6ef5] px-4 text-[16px] font-semibold text-white disabled:opacity-60">
                           Оплатить {formatUZS(p().amount)}
                         </button>
-                        <button type="button" disabled={busy()} onClick={() => void act('decline')} class="min-h-12 rounded-xl border border-[#d5dbe3] px-4 text-[15px] text-[#16202c] disabled:opacity-60">
+                        <button type="button" disabled={busy()} onClick={() => act('decline')} class="min-h-12 rounded-xl border border-[#d5dbe3] px-4 text-[15px] text-[#16202c] disabled:opacity-60">
                           Отказаться
                         </button>
                       </div>

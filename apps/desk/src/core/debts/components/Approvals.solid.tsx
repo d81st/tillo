@@ -150,7 +150,7 @@ export default function Approvals(props: { onHistory: (customerId: number) => vo
                                   >
                                     Не сходится
                                   </Button>
-                                  <Button tone="success" size="sm" disabled={pending()} onClick={() => void approve([r.paymentId], formatUZS(r.amount))}>
+                                  <Button tone="success" size="sm" disabled={pending()} onClick={() => approve([r.paymentId], formatUZS(r.amount))}>
                                     Утвердить
                                   </Button>
                                 </span>

@@ -154,11 +154,11 @@ function OrdersSheet(props: { onClose: () => void }) {
               <div class="text-muted-foreground">{o.items.map((i) => `${i.name} × ${i.qty}${i.expiresOn ? ` до ${i.expiresOn}` : ''}`).join(', ')}</div>
               <div class="mt-2 flex gap-2">
                 <Show when={!handsOff()}>
-                  <Button size="sm" tone="primary" disabled={pending()} onClick={() => void run(() => rpc.products.supplierOrders.receive({ id: o.id, paidMethod: null }), { success: 'Товар принят на склад' }).then(() => orders.refresh())}>
+                  <Button size="sm" tone="primary" disabled={pending()} onClick={() => run(() => rpc.products.supplierOrders.receive({ id: o.id, paidMethod: null }), { success: 'Товар принят на склад' }).then(() => orders.refresh())}>
                     Принять
                   </Button>
                 </Show>
-                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.products.supplierOrders.cancel({ id: o.id }), { success: 'Заказ отменён' }).then(() => orders.refresh())}>
+                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => run(() => rpc.products.supplierOrders.cancel({ id: o.id }), { success: 'Заказ отменён' }).then(() => orders.refresh())}>
                   Отменить
                 </Button>
               </div>
@@ -206,7 +206,7 @@ function OrdersSheet(props: { onClose: () => void }) {
             </div>
           )}
         </For>
-        <Button tone="primary" disabled={pending() || !supplierId() || !lines().length} onClick={() => void save()}>
+        <Button tone="primary" disabled={pending() || !supplierId() || !lines().length} onClick={() => save()}>
           Заказать
         </Button>
       </div>

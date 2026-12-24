@@ -131,7 +131,7 @@ export default function ApiTab() {
                           </Show>
                         </div>
                         <div class={itemSide}>
-                          <Button size="sm" tone="ghost" onClick={() => void revoke(k)}>
+                          <Button size="sm" tone="ghost" onClick={() => revoke(k)}>
                             Отозвать
                           </Button>
                         </div>

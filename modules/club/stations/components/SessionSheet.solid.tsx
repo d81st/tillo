@@ -164,7 +164,7 @@ export default function SessionSheet(props: { sessionId: number; seed?: ActiveSe
                 footer={
                   <div class={sheetActions}>
                     <Show when={!isOwner() && (can('session.start') || can('session.close'))}>
-                      <Button tone="warning" icon={s().pausedAt ? 'play' : 'pause'} loading={pending()} onClick={() => void act((id) => (s().pausedAt ? rpc.club.sessions.resume({ id }) : rpc.club.sessions.pause({ id })), s().pausedAt ? 'Сессия продолжена' : 'Сессия на паузе')}>
+                      <Button tone="warning" icon={s().pausedAt ? 'play' : 'pause'} loading={pending()} onClick={() => act((id) => (s().pausedAt ? rpc.club.sessions.resume({ id }) : rpc.club.sessions.pause({ id })), s().pausedAt ? 'Сессия продолжена' : 'Сессия на паузе')}>
                         {s().pausedAt ? 'Продолжить' : 'Пауза'}
                       </Button>
                     </Show>

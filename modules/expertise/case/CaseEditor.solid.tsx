@@ -106,10 +106,10 @@ export default function CaseEditor(props: { initial: ExpertiseDetail }) {
               <b>{cf().message}.</b> Затронуто: {cf().keys.map((k) => FIELD_LABELS[k] ?? k).join(', ')}.
             </div>
             <div class="flex flex-wrap gap-2">
-              <Button size="sm" onClick={() => void draft.takeTheirs()}>
+              <Button size="sm" onClick={() => draft.takeTheirs()}>
                 Взять чужое
               </Button>
-              <Button size="sm" tone="ghost" onClick={() => void draft.keepMine()}>
+              <Button size="sm" tone="ghost" onClick={() => draft.keepMine()}>
                 Оставить моё
               </Button>
             </div>

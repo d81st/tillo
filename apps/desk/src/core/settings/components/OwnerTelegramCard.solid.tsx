@@ -84,7 +84,7 @@ export default function OwnerTelegramCard() {
                   <Show when={waiting()}>
                     <div class="flex flex-wrap items-center gap-2 text-[13px] text-muted-foreground">
                       В Telegram нажмите «Запустить» (Start), затем вернитесь сюда.
-                      <Button tone="ghost" size="sm" icon="refresh" onClick={() => void q.refresh()}>
+                      <Button tone="ghost" size="sm" icon="refresh" onClick={() => q.refresh()}>
                         Проверить
                       </Button>
                     </div>

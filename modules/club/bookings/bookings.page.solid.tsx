@@ -8,7 +8,7 @@ import { createLiveQuery, createMediaQuery, createNow } from '@/solid/shared/hoo
 import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
 import { Icon } from '@/solid/shared/icons.solid';
 import { Alert, Card } from '@/solid/components/ui/parts.solid';
-import { Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction } from '@/solid/shared/ui';
+import { Busy, Button, Chips, EmptyState, ErrorState, IconButton, Skeleton, Toolbar, cardList, itemSub, itemTitle, lineStack, useAction } from '@/solid/shared/ui';
 import { BOOKING_TOPICS, bookingRange, nextNoShowAt, withClock } from './bookings.time';
 import { BookingBadge, DayBar } from './components/day.solid';
 import BookingDetail from './components/BookingDetail.solid';
@@ -190,127 +190,129 @@ export default function BookingsPage() {
             </Show>
           </div>
 
-          <Show when={data.error()}>
-            <div class="mt-3">
-              <ErrorState message={data.error()} onRetry={() => void data.refresh()} />
-            </div>
-          </Show>
-          <Show when={!d() && !data.error()}>
-            <div class="mt-3">
-              <Skeleton lines={5} />
-            </div>
-          </Show>
-          <Show when={d() && d()!.stations.length === 0}>
-            <EmptyState icon="grid" title="Точек нет" text="Добавьте точки в Настройках — потом их можно бронировать." />
-          </Show>
+          <Busy on={data.changing()}>
+            <Show when={data.error()}>
+              <div class="mt-3">
+                <ErrorState message={data.error()} onRetry={() => void data.refresh()} />
+              </div>
+            </Show>
+            <Show when={!d() && !data.error()}>
+              <div class="mt-3">
+                <Skeleton lines={5} />
+              </div>
+            </Show>
+            <Show when={d() && d()!.stations.length === 0}>
+              <EmptyState icon="grid" title="Точек нет" text="Добавьте точки в Настройках — потом их можно бронировать." />
+            </Show>
 
-          <Show when={d() && desktop() && d()!.stations.length > 0}>
-            <Card as="section" class="mt-3 mb-0 flex flex-col gap-1.5 px-[14px] py-3">
-              <div
-                class={`${boardRow()} sticky top-[var(--header-h,64px)] z-2 bg-card pb-0.5 [&_.daybar]:m-0 [&_.daybar]:h-4 [&_.daybar]:bg-transparent [&_.daybar-now]:hidden [&_.daybar-tick]:top-0 [&_.daybar-tick]:text-[11px]`}
-              >
-                <span />
-                <DayBar day={d()!} rows={[]} now={now()} />
-                <Show when={manage()}>
+            <Show when={d() && desktop() && d()!.stations.length > 0}>
+              <Card as="section" class="mt-3 mb-0 flex flex-col gap-1.5 px-[14px] py-3">
+                <div
+                  class={`${boardRow()} sticky top-[var(--header-h,64px)] z-2 bg-card pb-0.5 [&_.daybar]:m-0 [&_.daybar]:h-4 [&_.daybar]:bg-transparent [&_.daybar-now]:hidden [&_.daybar-tick]:top-0 [&_.daybar-tick]:text-[11px]`}
+                >
                   <span />
-                </Show>
-              </div>
-              <For each={d()!.stations}>
-                {(st) => {
-                  const n = () => rowsOf(st.id).filter((b) => b.status !== 'cancelled').length;
-                  return (
-                    <div class={`${boardRow()} border-t border-border pt-1.5`}>
-                      <div class="flex min-w-0 flex-col">
-                        <b title={st.name} class="truncate text-[14px]">
-                          {st.name}
-                        </b>
-                        <span class="text-muted-foreground text-[12px]">
-                          {st.zone || 'без зоны'}
-                          {n() ? ` · ${n()} ${plural(n(), 'бронь', 'брони', 'броней')}` : ''}
-                        </span>
-                      </div>
-                      <DayBar day={d()!} rows={rowsOf(st.id)} now={now()} onPick={setDetail} axis={false} />
-                      <Show when={manage()}>
-                        <IconButton icon="plus" label={`Бронь: ${st.name}`} onClick={() => setEdit({ stationId: st.id })} />
-                      </Show>
-                    </div>
-                  );
-                }}
-              </For>
-              <div class="flex flex-wrap gap-x-4 gap-y-1.5 pt-2 text-[12px] text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">
-                <span>
-                  <i class="size-3 rounded-[4px] bg-primary" />
-                  ждём
-                </span>
-                <span>
-                  <i class="size-3 rounded-[4px] bg-money-in" />
-                  пришёл
-                </span>
-                <span>
-                  <i class="size-3 rounded-[4px] bg-money-out" />
-                  опаздывает
-                </span>
-                <span>
-                  <i class="size-3 rounded-[4px] border border-money-out bg-[var(--out-soft)]" />
-                  не пришёл
-                </span>
-                <span>
-                  <i class="h-3.5 w-0.5 rounded-[2px] bg-money-out" />
-                  сейчас
-                </span>
-              </div>
-            </Card>
-          </Show>
-
-          <Show when={d() && !desktop()}>
-            <div class={cn(cardList, 'mt-3')}>
-              <For each={d()!.stations}>
-                {(s) => (
-                  <Card class="flex flex-col gap-2.5">
-                    <div class="flex items-center justify-between gap-2">
-                      <div>
-                        <div class={itemTitle}>{s.name}</div>
-                        <Show when={s.zone}>
-                          <div class={itemSub}>{s.zone}</div>
+                  <DayBar day={d()!} rows={[]} now={now()} />
+                  <Show when={manage()}>
+                    <span />
+                  </Show>
+                </div>
+                <For each={d()!.stations}>
+                  {(st) => {
+                    const n = () => rowsOf(st.id).filter((b) => b.status !== 'cancelled').length;
+                    return (
+                      <div class={`${boardRow()} border-t border-border pt-1.5`}>
+                        <div class="flex min-w-0 flex-col">
+                          <b title={st.name} class="truncate text-[14px]">
+                            {st.name}
+                          </b>
+                          <span class="text-muted-foreground text-[12px]">
+                            {st.zone || 'без зоны'}
+                            {n() ? ` · ${n()} ${plural(n(), 'бронь', 'брони', 'броней')}` : ''}
+                          </span>
+                        </div>
+                        <DayBar day={d()!} rows={rowsOf(st.id)} now={now()} onPick={setDetail} axis={false} />
+                        <Show when={manage()}>
+                          <IconButton icon="plus" label={`Бронь: ${st.name}`} onClick={() => setEdit({ stationId: st.id })} />
                         </Show>
                       </div>
-                      <Show when={manage()}>
-                        <Button tone="ghost" size="sm" icon="plus" onClick={() => setEdit({ stationId: s.id })}>
-                          Бронь
-                        </Button>
-                      </Show>
-                    </div>
-                    <DayBar day={d()!} rows={rowsOf(s.id)} now={now()} />
-                    <Show
-                      when={rowsOf(s.id).length > 0}
-                      fallback={
-                        <div class="text-muted-foreground" style={{ 'font-size': '13px' }}>
-                          Свободна весь день
+                    );
+                  }}
+                </For>
+                <div class="flex flex-wrap gap-x-4 gap-y-1.5 pt-2 text-[12px] text-muted-foreground [&>span]:inline-flex [&>span]:items-center [&>span]:gap-1.5">
+                  <span>
+                    <i class="size-3 rounded-[4px] bg-primary" />
+                    ждём
+                  </span>
+                  <span>
+                    <i class="size-3 rounded-[4px] bg-money-in" />
+                    пришёл
+                  </span>
+                  <span>
+                    <i class="size-3 rounded-[4px] bg-money-out" />
+                    опаздывает
+                  </span>
+                  <span>
+                    <i class="size-3 rounded-[4px] border border-money-out bg-[var(--out-soft)]" />
+                    не пришёл
+                  </span>
+                  <span>
+                    <i class="h-3.5 w-0.5 rounded-[2px] bg-money-out" />
+                    сейчас
+                  </span>
+                </div>
+              </Card>
+            </Show>
+
+            <Show when={d() && !desktop()}>
+              <div class={cn(cardList, 'mt-3')}>
+                <For each={d()!.stations}>
+                  {(s) => (
+                    <Card class="flex flex-col gap-2.5">
+                      <div class="flex items-center justify-between gap-2">
+                        <div>
+                          <div class={itemTitle}>{s.name}</div>
+                          <Show when={s.zone}>
+                            <div class={itemSub}>{s.zone}</div>
+                          </Show>
                         </div>
-                      }
-                    >
-                      <div class={lineStack}>
-                        <For each={rowsOf(s.id)}>
-                          {(b) => (
-                            <button type="button" class="flex min-h-11 w-full items-center gap-2.5 border-b border-border py-1.5 text-left text-foreground last:border-b-0" onClick={() => setDetail(b)}>
-                              <span class="tabular-nums font-bold whitespace-nowrap">{bookingRange(b)}</span>
-                              <span class="min-w-0 flex-1 [overflow-wrap:anywhere] [&_small]:block [&_small]:text-[12px] [&_small]:text-muted-foreground">
-                                {b.customerName}
-                                <Show when={b.note}>
-                                  <small>{b.note}</small>
-                                </Show>
-                              </span>
-                              <BookingBadge b={b} />
-                            </button>
-                          )}
-                        </For>
+                        <Show when={manage()}>
+                          <Button tone="ghost" size="sm" icon="plus" onClick={() => setEdit({ stationId: s.id })}>
+                            Бронь
+                          </Button>
+                        </Show>
                       </div>
-                    </Show>
-                  </Card>
-                )}
-              </For>
-            </div>
-          </Show>
+                      <DayBar day={d()!} rows={rowsOf(s.id)} now={now()} />
+                      <Show
+                        when={rowsOf(s.id).length > 0}
+                        fallback={
+                          <div class="text-muted-foreground" style={{ 'font-size': '13px' }}>
+                            Свободна весь день
+                          </div>
+                        }
+                      >
+                        <div class={lineStack}>
+                          <For each={rowsOf(s.id)}>
+                            {(b) => (
+                              <button type="button" class="flex min-h-11 w-full items-center gap-2.5 border-b border-border py-1.5 text-left text-foreground last:border-b-0" onClick={() => setDetail(b)}>
+                                <span class="tabular-nums font-bold whitespace-nowrap">{bookingRange(b)}</span>
+                                <span class="min-w-0 flex-1 [overflow-wrap:anywhere] [&_small]:block [&_small]:text-[12px] [&_small]:text-muted-foreground">
+                                  {b.customerName}
+                                  <Show when={b.note}>
+                                    <small>{b.note}</small>
+                                  </Show>
+                                </span>
+                                <BookingBadge b={b} />
+                              </button>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+                    </Card>
+                  )}
+                </For>
+              </div>
+            </Show>
+          </Busy>
         </div>
       </div>
 

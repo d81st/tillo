@@ -208,7 +208,7 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
                       </div>
                     </Show>
                     <Show when={open() && waiter() && i.status === 'ready'}>
-                      <Button tone="success" size="sm" icon="check" onClick={() => void call(() => rpc.cafe.kitchen.setStatus({ itemId: i.id, status: 'served' }), 'Подано')}>
+                      <Button tone="success" size="sm" icon="check" onClick={() => call(() => rpc.cafe.kitchen.setStatus({ itemId: i.id, status: 'served' }), 'Подано')}>
                         Подано
                       </Button>
                     </Show>

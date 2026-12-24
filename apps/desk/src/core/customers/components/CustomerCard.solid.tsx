@@ -308,7 +308,7 @@ export default function CustomerCard(props: { customerId: number; onClose: () =>
                 <ActionTile icon="edit" label="Изменить данные" sub={withDebts() ? 'имя, телефон, уровень, лимит' : 'имя, телефон, заметка'} onClick={() => setOpen('edit')} />
               </Show>
               <Show when={bot.data()?.enabled && x().phone}>
-                <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={() => void copyInvite()} />
+                <ActionTile icon="send" label="Telegram-бот для клиента" sub="скопировать приглашение: долг и напоминания в Telegram" onClick={() => copyInvite()} />
               </Show>
             </div>
           </>

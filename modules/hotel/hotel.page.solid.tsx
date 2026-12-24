@@ -112,7 +112,7 @@ export default function HotelPage() {
         <For each={groups()}>
           {(g) => (
             <div class="mb-3">
-              <Button size="sm" disabled={pending()} onClick={() => void act(() => rpc.hotel.stays.checkInGroup({ stayIds: g.ids }), 'Группа заселена')}>
+              <Button size="sm" disabled={pending()} onClick={() => act(() => rpc.hotel.stays.checkInGroup({ stayIds: g.ids }), 'Группа заселена')}>
                 Заселить {g.name}: {g.ids.length} номера
               </Button>
             </div>
@@ -148,7 +148,7 @@ export default function HotelPage() {
                     </Button>
                   </Show>
                   <Show when={s.roomFree && can('hotel.manage')}>
-                    <Button size="sm" disabled={pending()} onClick={() => void act(() => rpc.hotel.stays.returnToRoom({ id: s.id }), 'Гость снова в номере')}>
+                    <Button size="sm" disabled={pending()} onClick={() => act(() => rpc.hotel.stays.returnToRoom({ id: s.id }), 'Гость снова в номере')}>
                       Ещё не уехал
                     </Button>
                   </Show>
@@ -230,7 +230,7 @@ export default function HotelPage() {
                       </Button>
                     </Show>
                     <Show when={canArrive()}>
-                      <Button size="sm" tone="primary" disabled={pending()} onClick={() => void act(() => rpc.hotel.stays.checkIn({ id: live()!.id }), 'Гость заселён')}>
+                      <Button size="sm" tone="primary" disabled={pending()} onClick={() => act(() => rpc.hotel.stays.checkIn({ id: live()!.id }), 'Гость заселён')}>
                         Заезд
                       </Button>
                     </Show>
@@ -250,7 +250,7 @@ export default function HotelPage() {
                       </Button>
                     </Show>
                     <Show when={r.status === 'dirty' && can('hotel.manage')}>
-                      <Button size="sm" tone="success" icon="check" disabled={pending()} onClick={() => void act(() => rpc.hotel.rooms.clean({ id: r.id }), 'Номер убран')}>
+                      <Button size="sm" tone="success" icon="check" disabled={pending()} onClick={() => act(() => rpc.hotel.rooms.clean({ id: r.id }), 'Номер убран')}>
                         Убрано
                       </Button>
                     </Show>
@@ -283,7 +283,7 @@ export default function HotelPage() {
                   <Badge>{methodLabel(s.method)}</Badge>
                 </div>
                 <Show when={can('hotel.void')}>
-                  <Button size="sm" tone="ghost" icon="undo" disabled={pending()} onClick={() => void unpay(s)}>
+                  <Button size="sm" tone="ghost" icon="undo" disabled={pending()} onClick={() => unpay(s)}>
                     Отменить оплату
                   </Button>
                 </Show>

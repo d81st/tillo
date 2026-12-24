@@ -2,7 +2,7 @@ import { createSignal, For, Show } from 'solid-js';
 import { formatDate, formatPhone, formatUZS } from '@/shared/format';
 import { createLiveQuery } from '@/solid/shared/hooks';
 import { Input } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, EmptyState, ErrorState, Field, MoneyInput, SearchBox, Sheet, SheetActions, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
+import { Busy, Badge, Button, EmptyState, ErrorState, Field, MoneyInput, SearchBox, Sheet, SheetActions, SkeletonGrid, cardItem, cardList, cardListCols, itemMain, itemSub, itemTitle, useAction, useConfirm, useFormError } from '@/solid/shared/ui';
 import { cn } from '@/lib/utils';
 import { scheduleText } from '../school.format';
 import type { CourseView, GroupView } from '../school.types';
@@ -69,33 +69,35 @@ export function StudentsTab(props: { rev: number; onOpen: (customerId: number) =
       <Show when={list.error()}>
         <ErrorState message={list.error()} onRetry={list.refresh} />
       </Show>
-      <Show when={list.loading() && !list.data()}>
-        <SkeletonGrid count={4} />
-      </Show>
-      <Show when={list.data() && !list.data()!.length}>
-        <EmptyState icon="user" title={q() ? 'Никого не нашли' : 'Учеников пока нет'} text={q() ? undefined : 'Ученика записывают в группу: откройте группу → «Записать ученика».'} />
-      </Show>
-      <div class={cn(cardList, cardListCols)}>
-        <For each={list.data() ?? []}>
-          {(s) => (
-            <button type="button" {...cardItem()} onClick={() => props.onOpen(s.customerId)} style={{ 'text-align': 'left' }}>
-              <div class={itemMain}>
-                <div class={itemTitle}>{s.name}</div>
-                <div class={itemSub}>
-                  {s.groups
-                    .filter((g) => !g.leftOn)
-                    .map((g) => g.groupName)
-                    .join(', ') || 'сейчас не учится'}
+      <Busy on={list.changing()}>
+        <Show when={list.loading() && !list.data()}>
+          <SkeletonGrid count={4} />
+        </Show>
+        <Show when={list.data() && !list.data()!.length}>
+          <EmptyState icon="user" title={q() ? 'Никого не нашли' : 'Учеников пока нет'} text={q() ? undefined : 'Ученика записывают в группу: откройте группу → «Записать ученика».'} />
+        </Show>
+        <div class={cn(cardList, cardListCols)}>
+          <For each={list.data() ?? []}>
+            {(s) => (
+              <button type="button" {...cardItem()} onClick={() => props.onOpen(s.customerId)} style={{ 'text-align': 'left' }}>
+                <div class={itemMain}>
+                  <div class={itemTitle}>{s.name}</div>
+                  <div class={itemSub}>
+                    {s.groups
+                      .filter((g) => !g.leftOn)
+                      .map((g) => g.groupName)
+                      .join(', ') || 'сейчас не учится'}
+                  </div>
+                  <Show when={s.parentPhone || s.phone}>
+                    <div class={itemSub}>{s.parentPhone ? `родитель ${formatPhone(s.parentPhone)}` : formatPhone(s.phone)}</div>
+                  </Show>
                 </div>
-                <Show when={s.parentPhone || s.phone}>
-                  <div class={itemSub}>{s.parentPhone ? `родитель ${formatPhone(s.parentPhone)}` : formatPhone(s.phone)}</div>
-                </Show>
-              </div>
-              <b class={cn('tabular-nums', s.balance < 0 ? 'text-money-out' : s.balance > 0 ? 'text-money-in' : 'text-muted-foreground')}>{s.balance < 0 ? `−${formatUZS(-s.balance)}` : formatUZS(s.balance)}</b>
-            </button>
-          )}
-        </For>
-      </div>
+                <b class={cn('tabular-nums', s.balance < 0 ? 'text-money-out' : s.balance > 0 ? 'text-money-in' : 'text-muted-foreground')}>{s.balance < 0 ? `−${formatUZS(-s.balance)}` : formatUZS(s.balance)}</b>
+              </button>
+            )}
+          </For>
+        </div>
+      </Busy>
     </div>
   );
 }
@@ -185,12 +187,12 @@ export function CoursesTab(props: { courses: CourseView[]; onChanged: () => void
                 </Show>
               </button>
               <Show when={!c.archived && !c.groups}>
-                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void archive(c)}>
+                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => archive(c)}>
                   В архив
                 </Button>
               </Show>
               <Show when={c.archived}>
-                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void run(() => rpc.school.courses.archive({ id: c.id, archived: false }), { success: 'Курс вернули' }).then((r) => r && props.onChanged())}>
+                <Button size="sm" tone="ghost" disabled={pending()} onClick={() => run(() => rpc.school.courses.archive({ id: c.id, archived: false }), { success: 'Курс вернули' }).then((r) => r && props.onChanged())}>
                   Вернуть
                 </Button>
               </Show>

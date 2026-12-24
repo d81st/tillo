@@ -16,8 +16,23 @@
     <meta name="mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Tillo" />
+    <!-- Тема и цвет бизнеса — до первого кадра: иначе при светлой теме сайт открывался тёмным (shared/theme.ts, brand.look.ts). Отпечаток
+         этого кода сервер сам добавляет в правила защиты (http/shared.ts) -->
+    <script>
+      try {
+        var d = document.documentElement.dataset;
+        d.theme = localStorage.getItem('tillo.theme') === 'light' ? 'light' : 'dark';
+        var b = JSON.parse(localStorage.getItem('tillo.brand') || 'null');
+        if (b && typeof b.color === 'string') d.brand = b.color;
+      } catch (e) {}
+    </script>
   </head>
   <body>
+    <!-- Пока едет код сайта. Убирает приложение, когда начинает рисовать своё (app/root.solid.tsx) -->
+    <div id="start" class="start" role="status" aria-label="Загрузка">
+      <i class="start-sign" aria-hidden="true"></i>
+      <span class="start-slow">Загружается дольше обычного. Проверьте связь или обновите страницу</span>
+    </div>
     <div id="root"></div>
     <script type="module" src="/src/main.ts"></script>
   </body>

@@ -9,6 +9,7 @@ import { createLiveQuery, createMediaQuery } from '@/solid/shared/hooks';
 import { usePageRefresh, useSummaryRefresh } from '@/solid/shared/summary';
 import { Card, CardTitle } from '@/solid/components/ui/parts.solid';
 import {
+  Busy,
   Badge,
   Button,
   Chips,
@@ -144,89 +145,91 @@ export default function ExpensesPage() {
           <ErrorState message={data.error()} onRetry={data.refresh} />
         </div>
       </Show>
-      <Show
-        when={d()}
-        fallback={
-          <Show when={data.loading()}>
-            <div class="mt-3">
-              <Skeleton card lines={4} />
-            </div>
-          </Show>
-        }
-      >
-        {(r) => (
-          <>
-            {/* Итог одной строкой: всего, из них наличными и картой */}
-            <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
-              <span class="text-muted-foreground">Итого за период</span>
-              <b class="font-mono text-[24px] leading-[1.15] font-extrabold text-money-out tabular-nums print:text-black">{formatUZS(r().total)}</b>
-              <span class="text-muted-foreground">
-                наличными <b class="text-foreground tabular-nums">{formatUZS(r().cash)}</b> · картой <b class="text-money-card tabular-nums print:text-black">{formatUZS(r().card)}</b>
-              </span>
-            </div>
-            <div class="mt-3 flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:grid lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start lg:gap-4">
-              <Show when={r().byCategory.length > 0}>
-                <Card class="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] [&_.bar-row]:grid-cols-[1fr_auto] [&_.bar-row]:gap-x-2.5 [&_.bar-row]:gap-y-1 [&_.bar-track]:col-span-full [&_.bar-track]:row-start-2">
-                  <CardTitle>По категориям</CardTitle>
-                  <div class={barList}>
-                    <For each={r().byCategory}>
-                      {(c) => (
-                        <button type="button" class={cn(barRow, '-my-1 rounded-md py-1')} onClick={() => setCat(cat() === c.category ? '' : c.category)} style={{ 'text-align': 'left' }}>
-                          <span>
-                            {EXPENSE_LABELS[c.category] ?? c.category}
-                            {cat() === c.category ? ' ✓' : ''}
-                          </span>
-                          <span class={barTrack}>
-                            <span class={barFill} style={{ display: 'block', width: `${(c.total / max()) * 100}%`, background: 'var(--out)' }} />
-                          </span>
-                          <b class="tabular-nums">{formatUZS(c.total)}</b>
-                        </button>
-                      )}
-                    </For>
-                  </div>
-                </Card>
-              </Show>
-              <div class={cn(cardList, 'lg:only:col-span-full')}>
-                <Show
-                  when={r().rows.length > 0}
-                  fallback={<EmptyState icon="wallet" title="Расходов за период нет" text={manage() ? 'Запишите закупку, зарплату или аренду кнопкой «+ Расход».' : undefined} />}
-                >
-                  <Show
-                    when={desktop()}
-                    fallback={
-                      <For each={r().rows}>
-                        {(e) => (
-                          <div {...cardItem()}>
-                            <div class={itemMain}>
-                              <div class={itemTitle}>{e.comment || EXPENSE_LABELS[e.category]}</div>
-                              <div class={itemSub}>
-                                {formatDateTime(e.createdAt)} · {e.createdBy ?? '—'}
-                                {e.shiftId ? ` · смена #${e.shiftId}` : ''}
-                              </div>
-                            </div>
-                            <div class={itemSide}>
-                              <b class="tabular-nums text-money-out print:text-black">−{formatUZS(e.amount)}</b>
-                              <div class="flex items-center gap-2" style={{ gap: '4px' }}>
-                                <Badge>{EXPENSE_LABELS[e.category]}</Badge>
-                                {method(e)}
-                              </div>
-                            </div>
-                            <Show when={manage()}>
-                              <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} />
-                            </Show>
-                          </div>
+      <Busy on={data.changing()}>
+        <Show
+          when={d()}
+          fallback={
+            <Show when={data.loading()}>
+              <div class="mt-3">
+                <Skeleton card lines={4} />
+              </div>
+            </Show>
+          }
+        >
+          {(r) => (
+            <>
+              {/* Итог одной строкой: всего, из них наличными и картой */}
+              <div class="mt-3 flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                <span class="text-muted-foreground">Итого за период</span>
+                <b class="font-mono text-[24px] leading-[1.15] font-extrabold text-money-out tabular-nums print:text-black">{formatUZS(r().total)}</b>
+                <span class="text-muted-foreground">
+                  наличными <b class="text-foreground tabular-nums">{formatUZS(r().cash)}</b> · картой <b class="text-money-card tabular-nums print:text-black">{formatUZS(r().card)}</b>
+                </span>
+              </div>
+              <div class="mt-3 flex flex-col gap-[14px] [&>[data-slot=card]]:m-0 lg:grid lg:grid-cols-[290px_minmax(0,1fr)] lg:items-start lg:gap-4">
+                <Show when={r().byCategory.length > 0}>
+                  <Card class="lg:sticky lg:top-[calc(var(--header-h,64px)+12px)] [&_.bar-row]:grid-cols-[1fr_auto] [&_.bar-row]:gap-x-2.5 [&_.bar-row]:gap-y-1 [&_.bar-track]:col-span-full [&_.bar-track]:row-start-2">
+                    <CardTitle>По категориям</CardTitle>
+                    <div class={barList}>
+                      <For each={r().byCategory}>
+                        {(c) => (
+                          <button type="button" class={cn(barRow, '-my-1 rounded-md py-1')} onClick={() => setCat(cat() === c.category ? '' : c.category)} style={{ 'text-align': 'left' }}>
+                            <span>
+                              {EXPENSE_LABELS[c.category] ?? c.category}
+                              {cat() === c.category ? ' ✓' : ''}
+                            </span>
+                            <span class={barTrack}>
+                              <span class={barFill} style={{ display: 'block', width: `${(c.total / max()) * 100}%`, background: 'var(--out)' }} />
+                            </span>
+                            <b class="tabular-nums">{formatUZS(c.total)}</b>
+                          </button>
                         )}
                       </For>
-                    }
-                  >
-                    <DataTable rows={r().rows} rowKey={(e) => e.id} caption="Расходы за период" columns={columns()} />
-                  </Show>
+                    </div>
+                  </Card>
                 </Show>
+                <div class={cn(cardList, 'lg:only:col-span-full')}>
+                  <Show
+                    when={r().rows.length > 0}
+                    fallback={<EmptyState icon="wallet" title="Расходов за период нет" text={manage() ? 'Запишите закупку, зарплату или аренду кнопкой «+ Расход».' : undefined} />}
+                  >
+                    <Show
+                      when={desktop()}
+                      fallback={
+                        <For each={r().rows}>
+                          {(e) => (
+                            <div {...cardItem()}>
+                              <div class={itemMain}>
+                                <div class={itemTitle}>{e.comment || EXPENSE_LABELS[e.category]}</div>
+                                <div class={itemSub}>
+                                  {formatDateTime(e.createdAt)} · {e.createdBy ?? '—'}
+                                  {e.shiftId ? ` · смена #${e.shiftId}` : ''}
+                                </div>
+                              </div>
+                              <div class={itemSide}>
+                                <b class="tabular-nums text-money-out print:text-black">−{formatUZS(e.amount)}</b>
+                                <div class="flex items-center gap-2" style={{ gap: '4px' }}>
+                                  <Badge>{EXPENSE_LABELS[e.category]}</Badge>
+                                  {method(e)}
+                                </div>
+                              </div>
+                              <Show when={manage()}>
+                                <IconButton icon="trash" label="Удалить расход" onClick={() => del(e)} />
+                              </Show>
+                            </div>
+                          )}
+                        </For>
+                      }
+                    >
+                      <DataTable rows={r().rows} rowKey={(e) => e.id} caption="Расходы за период" columns={columns()} />
+                    </Show>
+                  </Show>
+                </div>
               </div>
-            </div>
-          </>
-        )}
-      </Show>
+            </>
+          )}
+        </Show>
+      </Busy>
       <Show when={adding()}>
         <ExpenseSheet
           onClose={() => setAdding(false)}

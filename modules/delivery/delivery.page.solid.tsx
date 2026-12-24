@@ -59,7 +59,7 @@ export default function DeliveryPage() {
                   <Badge tone="accent">В пути</Badge>
                 </Show>
                 <Show when={o.status === 'paid' && can('delivery.manage')}>
-                  <Button size="sm" tone="primary" disabled={pending()} onClick={() => void advance(o.id)}>
+                  <Button size="sm" tone="primary" disabled={pending()} onClick={() => advance(o.id)}>
                     {o.deliveryStatus === 'out' ? 'Вручили' : 'У курьера'}
                   </Button>
                 </Show>

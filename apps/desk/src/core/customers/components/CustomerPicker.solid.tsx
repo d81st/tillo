@@ -109,7 +109,7 @@ export default function CustomerPicker(props: {
           <div class={cardList}>
             <For each={results()}>
               {(c) => (
-                <button type="button" {...cardItem({ button: true })} onClick={() => void pick(c)}>
+                <button type="button" {...cardItem({ button: true })} onClick={() => pick(c)}>
                   <Avatar>
                     <AvatarFallback>{c.name.slice(0, 1).toUpperCase()}</AvatarFallback>
                   </Avatar>

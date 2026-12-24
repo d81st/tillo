@@ -84,16 +84,16 @@ export default function ShopPage() {
                 <Badge tone={o.status === 'paid' ? 'success' : o.status === 'open' ? 'warning' : 'neutral'}>{STATUS[o.status]}</Badge>
                 <Show when={o.status === 'open' && can('shop.pay')}>
                   <div class="flex gap-1.5">
-                    <Button size="sm" tone="primary" disabled={pending()} onClick={() => void pay(o.id, 'cash')}>
+                    <Button size="sm" tone="primary" disabled={pending()} onClick={() => pay(o.id, 'cash')}>
                       Наличные
                     </Button>
-                    <Button size="sm" disabled={pending()} onClick={() => void pay(o.id, 'card')}>
+                    <Button size="sm" disabled={pending()} onClick={() => pay(o.id, 'card')}>
                       Карта
                     </Button>
                   </div>
                 </Show>
                 <Show when={o.status === 'open' && can('shop.manage')}>
-                  <Button size="sm" tone="ghost" disabled={pending()} onClick={() => void cancel(o.id)}>
+                  <Button size="sm" tone="ghost" disabled={pending()} onClick={() => cancel(o.id)}>
                     Отменить
                   </Button>
                 </Show>
