@@ -13,7 +13,7 @@ services:
       - key: NODE_ENV
         value: production
       - key: NODE_VERSION
-        value: "20"
+        value: "22" # 22.8+: кеш разобранного кода, запуск быстрее (учебник, глава 72)
       - key: DATABASE_URL
         sync: false # строка подключения Supabase (Session pooler, порт 5432)
       - key: DATABASE_SSL
