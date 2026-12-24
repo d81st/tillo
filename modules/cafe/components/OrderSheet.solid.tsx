@@ -7,7 +7,7 @@ import { createLiveQuery } from '@/solid/shared/hooks';
 import { useNavigate } from '@/solid/shared/router';
 import { Icon } from '@/solid/shared/icons.solid';
 import { NativeSelect } from '@/solid/components/ui/parts.solid';
-import { Badge, Button, IconButton, Menu, Sheet, SheetActions, useAction, useConfirm, type MenuItem } from '@/solid/shared/ui';
+import { Badge, Button, IconButton, Menu, Sheet, SheetActions, useAction, useConfirm, useTaps, type MenuItem } from '@/solid/shared/ui';
 import type { CafeItem, CafeOrder, CafeTable } from '../cafe.types';
 import { ITEM_STATUS, serviceFor } from '../cafe.order';
 import DishOptionsPicker from './DishOptionsPicker.solid';
@@ -25,6 +25,7 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
   const navigate = useNavigate();
   const { can } = useAuth();
   const { run, pending } = useAction();
+  const taps = useTaps();
   const confirm = useConfirm();
   const q = createLiveQuery({ fetch: () => rpc.cafe.orders.get({ id: props.initial.id }), topics: ['cafe'] });
   q.setData(props.initial);
@@ -40,12 +41,33 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
 
   /** Действие с заказом: функция сервера отвечает заказом целиком — он сразу в окне */
   const call = async (action: () => Promise<CafeOrder>, success?: string) => {
-    const r = await run(action, { success });
-    if (r) {
-      q.setData(r);
-      props.onChanged();
-    }
+    // Блюда, которые официант только что нажал, ещё в пути — сначала они
+    const r = await run(() => taps.settled().then(action), { success });
+    if (r) took(r);
     return r;
+  };
+  const took = (r: CafeOrder) => {
+    q.setData(r);
+    props.onChanged();
+  };
+  const addDish = (p: Product) => taps.tap(`dish:${p.id}`, 1, (n) => rpc.cafe.orders.addItem({ id: o().id, productId: p.id, qty: Math.min(99, n), options: [], note: '' }), took);
+  /** С вариантами и комментарием — из своего окна, одной кнопкой */
+  const addChosen = async (p: Product, x: { options: number[]; qty: number; note: string }) => !!(await call(() => rpc.cafe.orders.addItem({ id: o().id, productId: p.id, ...x })));
+  /** Сколько порций на экране: записанные и нажатые только что */
+  const portions = (i: CafeItem) => i.qty + taps.waiting(`item:${i.id}`);
+  const change = (i: CafeItem, by: 1 | -1) => {
+    const want = portions(i) + by;
+    if (want > 99) return;
+    if (want < 1) return void call(() => rpc.cafe.orders.cancelItem({ itemId: i.id }));
+    taps.tap(`item:${i.id}`, by, (n) => rpc.cafe.orders.updateItem({ itemId: i.id, qty: Math.max(1, i.qty + n) }), took);
+  };
+  /** Порций блюда в неотправленном заказе — для числа на плитке меню */
+  const picked = () => {
+    const out: Record<number, number> = {};
+    const add = (id: number, n: number) => (out[id] = (out[id] ?? 0) + n);
+    for (const i of items()) if (i.status === 'new') add(i.productId, i.qty);
+    for (const [key, n] of Object.entries(taps.all())) if (key.startsWith('dish:')) add(Number(key.slice(5)), n);
+    return out;
   };
 
   const items = () => o().items.filter((i) => i.status !== 'cancelled');
@@ -179,10 +201,10 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
                         <IconButton
                           icon="minus"
                           label={`Меньше «${i.name}»`}
-                          onClick={() => void (i.qty > 1 ? call(() => rpc.cafe.orders.updateItem({ itemId: i.id, qty: i.qty - 1 })) : call(() => rpc.cafe.orders.cancelItem({ itemId: i.id })))}
+                          onClick={() => change(i, -1)}
                         />
-                        <b class="w-6 text-center tabular-nums">{i.qty}</b>
-                        <IconButton icon="plus" label={`Больше «${i.name}»`} onClick={() => void call(() => rpc.cafe.orders.updateItem({ itemId: i.id, qty: Math.min(99, i.qty + 1) }))} />
+                        <b class="w-6 text-center tabular-nums">{portions(i)}</b>
+                        <IconButton icon="plus" label={`Больше «${i.name}»`} onClick={() => change(i, 1)} />
                       </div>
                     </Show>
                     <Show when={open() && waiter() && i.status === 'ready'}>
@@ -229,8 +251,9 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
       <Show when={adding()}>
         <MenuPicker
           onClose={() => setAdding(false)}
-          onPick={async (p, extra) => !!(await call(() => rpc.cafe.orders.addItem({ id: o().id, productId: p.id, qty: extra?.qty ?? 1, options: extra?.options ?? [], note: extra?.note ?? '' })))}
-          counts={Object.fromEntries(items().filter((i) => i.status === 'new').map((i) => [i.productId, i.qty]))}
+          onPick={addDish}
+          onChosen={addChosen}
+          counts={picked()}
         />
       </Show>
       <Show when={paying()}>
@@ -264,7 +287,7 @@ export default function OrderSheet(props: { initial: CafeOrder; tables: CafeTabl
  * Меню: нажатие на блюдо добавляет одну порцию (новые позиции — до отправки на кухню); блюдо с вариантами — сначала выбор.
  * Меню живое (тема products): блюдо, выключенное или добавленное в каталоге, сразу видно.
  */
-function MenuPicker(props: { onClose: () => void; onPick: (p: Product, extra?: { options: number[]; qty: number; note: string }) => Promise<boolean>; counts: Record<number, number> }) {
+function MenuPicker(props: { onClose: () => void; onPick: (p: Product) => void; onChosen: (p: Product, x: { options: number[]; qty: number; note: string }) => Promise<boolean>; counts: Record<number, number> }) {
   const menu = createLiveQuery(productsList);
   // Заказ считает порции; товар на вес пробивают через кассу
   const list = () => (menu.data() ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight);
@@ -276,7 +299,7 @@ function MenuPicker(props: { onClose: () => void; onPick: (p: Product, extra?: {
         <Sheet title="Меню" onClose={props.onClose} wide footer={<SheetActions onCancel={props.onClose} cancelText="Готово" />}>
           <Show when={!(menu.loading() && !menu.data())} fallback={<div class="text-muted-foreground">Загрузка меню…</div>}>
             <Show when={list().length > 0} fallback={<div class="text-muted-foreground">Меню пустое — добавьте блюда в разделе «Меню».</div>}>
-              <ProductBrowser products={list()} cart={props.counts} onPick={(p) => (p.options?.length ? setChoosing(p) : void props.onPick(p))} />
+              <ProductBrowser products={list()} cart={props.counts} onPick={(p) => (p.options?.length ? setChoosing(p) : props.onPick(p))} />
             </Show>
           </Show>
           <div class="flex items-center gap-1.5 text-[13px] text-muted-foreground">
@@ -285,7 +308,7 @@ function MenuPicker(props: { onClose: () => void; onPick: (p: Product, extra?: {
         </Sheet>
       }
     >
-      {(p) => <DishOptionsPicker product={p()} onClose={() => setChoosing(null)} onAdd={(v) => props.onPick(p(), v)} />}
+      {(p) => <DishOptionsPicker product={p()} onClose={() => setChoosing(null)} onAdd={(v) => props.onChosen(p(), v)} />}
     </Show>
   );
 }

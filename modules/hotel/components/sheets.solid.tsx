@@ -1,7 +1,7 @@
 import { createSignal, For, Show } from 'solid-js';
 import { addDays, formatDate, formatUZS } from '@/shared/format';
 import { createLiveQuery } from '@/solid/shared/hooks';
-import { Button, Field, Sheet, SheetActions, useAction } from '@/solid/shared/ui';
+import { Button, Field, Sheet, SheetActions, useAction, useTaps, useToast } from '@/solid/shared/ui';
 import { Input } from '@/solid/components/ui/parts.solid';
 import { cn } from '@/lib/utils';
 import LoyaltyBlock from '@/core/loyalty/components/LoyaltyBlock.solid';
@@ -213,12 +213,13 @@ export function Minibar(props: { stayId: number; onClose: () => void; onDone: ()
   const [changed, setChanged] = createSignal(false);
   const found = () =>
     (products.data() ?? []).filter((p) => p.isActive && p.forSale !== false && !p.byWeight && p.name.toLowerCase().includes(q().trim().toLowerCase())).slice(0, 8);
+  const taps = useTaps();
+  const toast = useToast();
   const add = (productId: number) =>
-    run(() => rpc.hotel.stays.addCharge({ id: props.stayId, productId, qty: 1 }), { success: 'Записано на номер' }).then((r) => {
-      if (r) {
-        setChanged(true);
-        void charges.refresh();
-      }
+    taps.tap(String(productId), 1, (n) => rpc.hotel.stays.addCharge({ id: props.stayId, productId, qty: Math.min(99, n) }), () => {
+      setChanged(true);
+      toast.success('Записано на номер');
+      void charges.refresh();
     });
   const remove = (c: StayCharge) =>
     run(() => rpc.hotel.stays.removeCharge({ id: props.stayId, chargeId: c.id }), { success: `«${c.name}» убран из счёта` }).then((r) => {
@@ -227,7 +228,11 @@ export function Minibar(props: { stayId: number; onClose: () => void; onDone: ()
         void charges.refresh();
       }
     });
-  const close = () => (changed() ? props.onDone() : props.onClose());
+  const close = async () => {
+    await taps.settled();
+    if (changed()) props.onDone();
+    else props.onClose();
+  };
   const list = () => charges.data() ?? [];
   const total = () => list().reduce((s, c) => s + c.price * c.qty, 0);
   return (
@@ -258,8 +263,13 @@ export function Minibar(props: { stayId: number; onClose: () => void; onDone: ()
       <div class="flex flex-col gap-2">
         <For each={found()}>
           {(p) => (
-            <button type="button" class="flex justify-between gap-2 rounded-md border border-border px-3 py-2 text-left" disabled={pending()} onClick={() => void add(p.id)}>
-              <span>{p.name}</span>
+            <button type="button" class="flex justify-between gap-2 rounded-md border border-border px-3 py-2 text-left" onClick={() => add(p.id)}>
+              <span>
+                {p.name}
+                <Show when={taps.waiting(String(p.id)) > 0}>
+                  <b class="ml-1.5 text-primary tabular-nums">+{taps.waiting(String(p.id))}</b>
+                </Show>
+              </span>
               <b class="tabular-nums">{formatUZS(p.price)}</b>
             </button>
           )}

@@ -6,7 +6,7 @@ import PizZip from 'pizzip';
 // подставляем заглушки (соединение с базой пул открывает только при первом запросе, а запросов здесь нет)
 process.env.DATABASE_URL ??= 'postgresql://unused@127.0.0.1:1/unused';
 process.env.JWT_SECRET ??= 'conclusion-test-secret-conclusion-test';
-const { docxText, makePng, renderDocx, unknownTags } = await import('@hub/kit');
+const { docxText, makePng, renderDocx, unknownTags } = await (await import('@hub/kit')).docxTools();
 const { CONCLUSION_KIND, conclusionKind, sampleParts } = await import('./conclusion.kind.js');
 const { PHOTO_BOX, buildScope } = await import('./conclusion.scope.js');
 

@@ -24,4 +24,14 @@ rm -rf public
 cp -r "$ROOT/apps/desk/dist" public
 find public -name "*.b64" -delete
 
+echo "==> Файлы сайта — сжатые копии (br, gzip): сервер отдаёт готовые"
+node "$ROOT/scripts/press.mjs" public
+
+# Render хранит папку сборки целиком и разворачивает её при каждом запуске машины. Собранному серверу пакеты не нужны (build-server.mjs это
+# проверил в пустой папке), экраны уже скопированы в public. На своей машине ничего не удаляем
+if [ "${RENDER:-}" = "true" ]; then
+  echo "==> Лишнее для запуска — убрать"
+  rm -rf "$ROOT/node_modules" "$ROOT/apps/hub/node_modules" "$ROOT/apps/desk/node_modules" "$ROOT/apps/desk/dist"
+fi
+
 echo "==> Готово: apps/hub/dist/index.js + apps/hub/public"

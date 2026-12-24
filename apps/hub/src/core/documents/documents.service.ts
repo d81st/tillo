@@ -6,7 +6,7 @@ import { audit } from '../lib/audit.js';
 import type { Db } from '../lib/db.js';
 import { documentCache } from './documents.cache.js';
 import { DocError } from './documents.error.js';
-import { MAX_TEMPLATE_BYTES, renderDocx, unknownTags } from './documents.docx.js';
+import { MAX_TEMPLATE_BYTES } from './documents.limits.js';
 import { getKind, listKinds } from './documents.kinds.js';
 import type { IssueState, TemplateView } from './documents.types.js';
 
@@ -19,6 +19,9 @@ async function asHttp<T>(fn: () => T | Promise<T>): Promise<T> {
     throw e;
   }
 }
+
+/** Библиотеки Word — по требованию: сервер запускается без них, документы собирают несколько раз в день */
+const docx = () => import('./documents.docx.js');
 
 const sha = (b: Buffer) => createHash('sha256').update(b).digest('hex');
 
@@ -72,7 +75,7 @@ export const listTemplates = (user: AuthUser): Promise<TemplateView[]> => Promis
 export async function saveTemplate(kindKey: string, name: string, bytes: Buffer, user: AuthUser): Promise<TemplateView> {
   const k = ownKind(user, kindKey);
   if (bytes.length > MAX_TEMPLATE_BYTES) throw new HttpError(400, `Шаблон больше ${MAX_TEMPLATE_BYTES / 1024 / 1024} МБ`, 'TEMPLATE_INVALID');
-  const unknown = await asHttp(() => unknownTags(bytes, k.sample, { imageBox: k.imageBox }));
+  const unknown = await asHttp(async () => (await docx()).unknownTags(bytes, k.sample, { imageBox: k.imageBox }));
   if (unknown.length) {
     const shown = unknown.slice(0, 8).map((t) => `{${t}}`).join(', ');
     throw new HttpError(400, `В шаблоне есть метки, которых документ не знает: ${shown}${unknown.length > 8 ? ` и ещё ${unknown.length - 8}` : ''}. Проверьте написание по списку полей`, 'TEMPLATE_UNKNOWN_FIELDS');
@@ -116,7 +119,7 @@ export async function renderSample(kindKey: string, user: AuthUser): Promise<Buf
   const c = await currentTemplate(pool, kindKey);
   if (!c.bytes) throw new HttpError(404, 'Шаблона пока нет — загрузите свой');
   const key = `${user.businessId}:${kindKey}:sample:${c.sha}`;
-  return (await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => renderDocx(c.bytes!, k.sample, { imageBox: k.imageBox })))).buffer;
+  return (await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => (await docx()).renderDocx(c.bytes!, k.sample, { imageBox: k.imageBox })))).buffer;
 }
 
 export interface RenderInput {
@@ -140,7 +143,7 @@ export async function renderDocument(input: RenderInput, user: AuthUser): Promis
   const c = await currentTemplate(pool, input.kind);
   if (!c.bytes) throw new HttpError(409, 'Шаблон документа не загружен', 'NO_TEMPLATE');
   const key = `${user.businessId}:${input.kind}:${input.refId}:${input.hash}:${c.sha}`;
-  const out = await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => renderDocx(c.bytes!, typeof input.data === 'function' ? await input.data() : input.data, { imageBox: k.imageBox })));
+  const out = await asHttp(() => documentCache.getOrRender(key, `u${user.id}`, async () => (await docx()).renderDocx(c.bytes!, typeof input.data === 'function' ? await input.data() : input.data, { imageBox: k.imageBox })));
   if (input.markIssued) {
     await query('INSERT INTO document_issues (kind, ref_id, content_hash, template_sha, issued_by) VALUES ($1, $2, $3, $4, $5)', [input.kind, input.refId, input.hash, c.sha, user.id]);
   }

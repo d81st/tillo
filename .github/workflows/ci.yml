@@ -48,6 +48,9 @@ jobs:
         run: npx tsc --noEmit
       - name: ESLint
         run: npm run lint
+      # Собранный сервер складывается в пустой папке, без node_modules (учебник, глава 72)
+      - name: Сборка сервера
+        run: npm run build
       - name: Тесты API
         env:
           TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gameclub_test

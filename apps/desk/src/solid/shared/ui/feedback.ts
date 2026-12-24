@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js';
+import { batch, createSignal } from 'solid-js';
 import { ApiError, errorMessage } from '../../../shared/api';
 import type { ConfirmFn } from '../../../shared/ui/feedback.types';
 import type { ToastApi } from '../../../shared/ui/feedback.types';
@@ -44,6 +44,48 @@ export function useAction() {
     }
   };
   return { run, pending };
+}
+
+/**
+ * «Ещё один»: блюдо в заказ, товар на номер, «+» и «−» (учебник, глава 72). useAction второе нажатие отбрасывает — для «Принять оплату» это
+ * защита, а здесь пропадало бы блюдо: официант нажал трижды, в заказе два. Тут ни одно касание не теряется: оно сразу видно (waiting), на
+ * сервер уходят по очереди, накопленное на одну кнопку — одним запросом.
+ */
+export function useTaps() {
+  const { run } = useAction();
+  const [waiting, setWaiting] = createSignal<Readonly<Record<string, number>>>({});
+  let queue: Array<{ key: string; send: (n: number) => Promise<unknown>; done?: (r: never) => void }> = [];
+  let working: Promise<void> | null = null;
+  const add = (key: string, n: number) => setWaiting((w) => ({ ...w, [key]: (w[key] ?? 0) + n }));
+  const work = async () => {
+    for (let t = queue[0]; t; t = queue[0]) {
+      const { key, send, done } = t;
+      queue = queue.filter((x) => x.key !== key);
+      const n = waiting()[key] ?? 0;
+      // «+» и «−» подряд — на сервер идти не с чем
+      const r = n ? await run(() => send(n)) : undefined;
+      batch(() => {
+        if (r !== undefined) done?.(r as never);
+        add(key, -n);
+      });
+    }
+    working = null;
+  };
+  return {
+    /** Коснулись: n — сколько прибавить (или убрать), send(n) — отправить накопленное, done — ответ сервера */
+    tap: <T>(key: string, n: number, send: (n: number) => Promise<T>, done?: (r: T) => void) => {
+      add(key, n);
+      queue.push({ key, send, done: done as (r: never) => void });
+      working ??= work();
+    },
+    /** Нажато, но ещё не записано */
+    waiting: (key: string) => waiting()[key] ?? 0,
+    all: waiting,
+    /** Дождаться всех касаний: «На кухню» отправляет и те, что ещё в пути */
+    settled: async () => {
+      while (working) await working;
+    },
+  };
 }
 
 /** Правило поля формы: [поле, текст ошибки или пусто] */

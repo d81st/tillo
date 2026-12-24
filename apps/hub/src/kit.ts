@@ -67,8 +67,8 @@ export {
 
 /** Документы по шаблону (Word): вид документа модуля, выдача, сборка .docx; для тестов — маленький .docx и его текст */
 export { issueState, renderDocument, type DocumentField, type DocumentKind, type IssueState } from './core/documents/index.js';
-export { renderDocx, unknownTags } from './core/documents/documents.docx.js';
-export { docxText, makePng } from './core/documents/documents.testkit.js';
+/** Сборка .docx и чтение его текста — тестам бланков. Функцией: большие библиотеки Word не должны грузиться вместе с сервером */
+export const docxTools = async () => ({ ...(await import('./core/documents/documents.docx.js')), ...(await import('./core/documents/documents.testkit.js')) });
 /** Вложения: свои фото и документы у объектов модуля */
 export { countFiles, countImagesMany, filesEnabled, listEmbeddable, readStoredBytes, type FileOwner } from './core/files/index.js';
 /** Нумерация: свой ряд номеров у модуля (дела, заключения) */

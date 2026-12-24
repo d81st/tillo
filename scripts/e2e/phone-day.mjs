@@ -127,11 +127,25 @@ const DAYS = {
     await w.btn('Добавить блюда').tap();
     await w.sheet().getByText('Лагман').first().waitFor();
     await w.look('меню');
-    await w.sheet().getByText('Лагман').first().tap();
-    await w.sheet().getByText('Лагман').first().tap();
+    // Связь медленная, а официант — нет: ни одно касание не теряется, и «На кухню» ждёт тех, что ещё в пути (учебник, глава 72)
+    let sent = 0;
+    await w.p.route(/cafe\/orders\/addItem/, async (r) => {
+      sent++;
+      await new Promise((ok) => setTimeout(ok, 700));
+      await r.continue();
+    });
+    for (let i = 0; i < 5; i++) await w.sheet().getByText('Лагман').first().tap();
     await w.sheet().getByText('Чай зелёный').first().tap();
+    const onTile = (await w.sheet().locator('button').filter({ hasText: 'Лагман' }).first().innerText()).trim().split('\n').pop();
+    if (onTile !== '5') found.push(`официант, меню: нажали 5 раз, на плитке «${onTile}»`);
     await w.look('меню с выбранным');
     await w.btn('Готово').tap();
+    await w.p.getByText('233 200').first().waitFor();
+    if (sent > 3) found.push(`официант: шесть касаний — запросов ${sent}, накопленное должно уходить одним`);
+    await w.btn('Больше «Лагман»').tap();
+    await w.btn('Меньше «Лагман»').tap();
+    await w.btn('Меньше «Лагман»').tap();
+    await w.p.getByText('189 200').first().waitFor();
     await w.look('заказ собран');
     await w.btn(/^На кухню/).last().tap();
     // Повар видит заказ сам, без обновления страницы
@@ -155,7 +169,7 @@ const DAYS = {
     await a.look('оплата счёта');
     await a.keyboard(a.sheet().locator('input:visible').first(), 'оплата счёта', a.btn(/^Принять/).last());
     await a.btn(/^Принять/).last().tap();
-    await a.toast('101 200');
+    await a.toast('189 200');
   },
   async Салон() {
     const { user, own } = await business('Салон', 'salon', ['bar', 'shifts', 'debts', 'salon'], [['-m', 'Азиза', 'master', { isMaster: true, commissionPct: 40 }], ['-a', 'Старшая', 'admin']]);

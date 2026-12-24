@@ -1,4 +1,4 @@
-import { existsSync } from 'node:fs';
+import { existsSync, readdirSync } from 'node:fs';
 import { PUBLIC_DIR } from '../paths.js';
 import type { IncomingMessage, ServerResponse } from 'node:http';
 import { join } from 'node:path';
@@ -66,12 +66,37 @@ function onError(err: unknown, req: Req, res: ServerResponse) {
 }
 
 
+const TYPES: Record<string, string> = { js: 'text/javascript', css: 'text/css', svg: 'image/svg+xml', json: 'application/json', webmanifest: 'application/manifest+json' };
+const IMMUTABLE = 'public, max-age=31536000, immutable';
+
+/** Файлы, сжатые при сборке (scripts/press.mjs): браузер понимает br или gzip — отдаём готовую копию, а не сжимаем заново на каждый запрос */
+function pressed(publicDir: string): Step {
+  const ready = new Set(readdirSync(publicDir, { recursive: true, encoding: 'utf8' }).map((f) => `/${f.replaceAll('\\', '/')}`));
+  return (req, res, next) => {
+    const path = pathOf(req);
+    const type = TYPES[path.slice(path.lastIndexOf('.') + 1)];
+    if (!type || (req.method !== 'GET' && req.method !== 'HEAD')) return next();
+    const accepts = String(req.headers['accept-encoding'] ?? '');
+    const [coding, ext] = /\bbr\b(?!\s*;\s*q=0(?:\.0*)?(?:,|$))/.test(accepts) && ready.has(`${path}.br`) ? ['br', '.br'] : /\bgzip\b(?!\s*;\s*q=0(?:\.0*)?(?:,|$))/.test(accepts) && ready.has(`${path}.gz`) ? ['gzip', '.gz'] : [];
+    if (!coding) return next();
+    res.setHeader('Content-Type', `${type}; charset=utf-8`);
+    res.setHeader('Content-Encoding', coding);
+    res.setHeader('Cache-Control', path.startsWith('/assets/') ? IMMUTABLE : path === '/sw.js' ? 'no-cache' : 'public, max-age=0');
+    send(req, path + ext, { root: publicDir, cacheControl: false })
+      .on('error', (e) => {
+        res.removeHeader('Content-Encoding'); // ответ об ошибке — обычный JSON, не сжатый
+        next(e);
+      })
+      .pipe(res);
+  };
+}
+
 function screens(publicDir: string): Step[] {
   const files = serveStatic(publicDir, {
     setHeaders: (res, path) => {
       // index.html и service worker — всегда свежие, хэшированные ассеты — надолго
       if (path.endsWith('index.html') || path.endsWith('sw.js')) res.setHeader('Cache-Control', 'no-cache');
-      else if (path.includes(`${join('assets', '')}`)) res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      else if (path.includes(`${join('assets', '')}`)) res.setHeader('Cache-Control', IMMUTABLE);
     },
   }) as unknown as Step;
   // SPA: все не-API GET (и HEAD) отдают index.html; несуществующий файл из /assets — честный 404. Как res.sendFile у Express
@@ -92,7 +117,7 @@ function screens(publicDir: string): Step[] {
       .on('end', () => finish())
       .pipe(res);
   };
-  return [files, spa];
+  return [pressed(publicDir), files, spa];
 }
 
 /** Обработчик запроса, не взятого родными маршрутами: общие заголовки, разбор JSON, экраны, «не найдено» */

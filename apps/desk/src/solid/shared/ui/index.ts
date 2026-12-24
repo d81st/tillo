@@ -2,7 +2,7 @@
  * Детали экрана для страниц.
  * Добавляются по мере перевода разделов: деталь, которой здесь ещё нет, переносится вместе с первой страницей, где она нужна.
  */
-export { useAction, useConfirm, useFormError, useToast } from './feedback';
+export { useAction, useConfirm, useFormError, useTaps, useToast } from './feedback';
 export { Button, IconButton } from './button.solid';
 export { Sheet, SheetActions } from './sheet.solid';
 export { EmptyState, ErrorState, Skeleton, SkeletonGrid } from './states.solid';

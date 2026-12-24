@@ -54,6 +54,14 @@ async function main() {
     startRedirectOnly(redirectTo);
     return;
   }
+  // Проверка сборки (scripts/build-server.mjs): приложение складывается целиком — и всё, базу и порт не трогаем
+  if (process.argv.includes('--check')) {
+    await createServer().ready();
+    process.exit(0);
+  }
+  // Telegram-бот для клиентов: вебхук и напоминания (без TELEGRAM_BOT_TOKEN — выключен). Не ждём: Telegram отвечает до секунды, а касса уже нужна
+  void setupTelegram().catch((err) => console.error('Telegram setup failed:', err instanceof Error ? err.message : err));
+
   if (config.autoMigrate) {
     try {
       await runMigrations(pool);
@@ -69,8 +77,6 @@ async function main() {
     console.warn('ВНИМАНИЕ: роль базы данных обходит RLS (или проверка не удалась) — изоляция клубов не гарантирована, регистрация новых клубов в production отключена.');
   }
 
-  // Telegram-бот для клиентов: вебхук и напоминания (без TELEGRAM_BOT_TOKEN — выключен)
-  await setupTelegram().catch((err) => console.error('Telegram setup failed:', err instanceof Error ? err.message : err));
   startTelegramScheduler();
   startDemoTicks();
   // Фискальные чеки: очередь в виртуальную кассу (пока касса не подключена — пусто)

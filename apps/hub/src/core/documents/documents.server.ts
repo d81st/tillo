@@ -1,7 +1,7 @@
 import { z } from 'zod';
 import { fn } from '../../http/rpc.js';
 import { cleanName } from '../files/files.detect.js';
-import { DOCX_MIME, MAX_TEMPLATE_BYTES } from './documents.docx.js';
+import { DOCX_MIME, MAX_TEMPLATE_BYTES } from './documents.limits.js';
 import { listTemplates, readTemplate, renderSample, resetTemplate, saveTemplate } from './documents.service.js';
 
 const kind = z.object({ kind: z.string().min(1).max(50) });

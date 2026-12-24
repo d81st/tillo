@@ -9,12 +9,9 @@ import { DocError } from './documents.error.js';
  * Метки в шаблоне — как в docxtemplater: `{поле}`, повторяющиеся строки `{#список}…{/список}`, условия `{#есть}…{/есть}`.
  */
 
-export const MAX_TEMPLATE_BYTES = 2 * 1024 * 1024;
 const MAX_ENTRIES = 500;
 /** Распакованный шаблон не больше этого: защита от «бомбы» — маленький файл, который при распаковке занимает гигабайты */
 const MAX_UNPACKED_BYTES = 40 * 1024 * 1024;
-
-export const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
 
 /** Открыть .docx и убедиться, что это настоящий документ Word без макросов */
 export function openDocx(bytes: Buffer): PizZip {

@@ -26,14 +26,14 @@ export const apiFunctions = (router: AnyRouter) =>
   listProcedures<FnMeta>(router).filter((p) => !p.meta.open && !p.meta.fileOutput && !p.meta.fileLimit && !p.meta.setsCookie && !p.inputKeys.some((k) => k === 'file' || k === 'photo'));
 
 export const publicApiRoutes =
-  (router: AnyRouter, description: unknown): NativeRoutes =>
+  (router: AnyRouter, description: () => Promise<unknown>): NativeRoutes =>
   (r) => {
     const fns = new Map(apiFunctions(router).map((p) => [p.path.join('/'), p]));
 
     r.get('/openapi.json', { open: true, rateLimit: ipLimiter }, async (_req, reply) => {
       // Описание одно для всех и без данных — его читают и браузерные просмотрщики OpenAPI с других адресов
       reply.header('Cache-Control', 'public, max-age=300').header('Access-Control-Allow-Origin', '*');
-      return description;
+      return description();
     });
 
     r.post('/*', { open: true, rateLimit: ipLimiter }, async (request, reply) => {

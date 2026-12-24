@@ -4,7 +4,7 @@
   так решил владелец проекта.
 - Приложения — в `apps/` (решение владельца 18.12): `apps/hub` — сервер (было backend), `apps/desk` — экраны сайта (было frontend),
   `apps/hall` — касса ПК-клуба (было hall). Пакеты сайта — одна установка в корне (рабочие пространства npm `@tillo/hub`
-  и `@tillo/desk`, один `package-lock.json`): `npm ci` в корне. Сервер собирается одним файлом (`apps/hub/dist/index.js`), отрасли переезжают в `modules/`.
+  и `@tillo/desk`, один `package-lock.json`): `npm ci` в корне. Сервер собирается вместе с пакетами (`apps/hub/dist/index.js`, `node_modules` ему не нужна; тяжёлое и редкое — через `await import()`, глава 72), отрасли переезжают в `modules/`.
   Общий код — в `packages/` как библиотека без импортов из Tillo (`packages/README.md`); серверные функции — oRPC
   (`@tillo/rpc`, прослойка `apps/hub/src/http/rpc.ts`, клиент `apps/desk/src/shared/rpc.ts`; учебник, глава 6).
   Модуль в одной папке — по образцу `modules/expenses/` (правила — `docs/ARCHITECTURE.md`, «Модуль в одной папке»; учебник, глава 7).
