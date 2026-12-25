@@ -305,7 +305,7 @@ async function step(name, run) {
   const rows = [...lat].filter(([k]) => k.startsWith(`${name}|`));
   const n = rows.reduce((s, [, v]) => s + v.length, 0);
   console.log(`\n${name}: ${secs.toFixed(1)} с, запросов ${n} (${(n / secs).toFixed(1)}/с)${pid === server.child.pid ? `, процессор ${((cpuOf(pid) - cpu0) / secs).toFixed(2)} ядра, ${(((cpuOf(pid) - cpu0) * 1000) / Math.max(1, n)).toFixed(1)} мс на запрос` : ''}, память ${memOf(server.child.pid)} МБ`);
-  for (const [k, v] of rows) console.log(`  ${k.split('|')[1].padEnd(8)} ${String(v.length).padStart(5)}  обычно ${q(v, 0.5).toFixed(0)} мс, 95% — до ${q(v, 0.95).toFixed(0)}, хуже всего ${Math.max(...v).toFixed(0)}`);
+  for (const [k, v] of rows) console.log(`  ${k.split('|')[1].padEnd(8)} ${String(v.length).padStart(5)}  обычно ${q(v, 0.5).toFixed(0)} мс, 95% — до ${q(v, 0.95).toFixed(0)}, хуже всего ${q(v, 1).toFixed(0)}`);
 }
 
 limitCpu(server.child.pid, CPU);

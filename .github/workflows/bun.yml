@@ -65,6 +65,8 @@ jobs:
       - name: Сборка — обычная (миграции) и программой
         run: npm run build -w @tillo/hub && npm run build:bun -w @tillo/hub
       - name: Пик, выкатка, авария, сверка
+        # shell: bash включает pipefail: без него tee прячет падение прогона, и проверка зелёная ни за что
+        shell: bash
         env:
           MINUTES: ${{ inputs.minutes || '60' }}
           PGPASSWORD: postgres
