@@ -5,9 +5,6 @@ import solid from 'eslint-plugin-solid/configs/typescript';
 import globals from 'globals';
 import tseslint from 'typescript-eslint';
 
-/** Экраны на Solid: *.solid.tsx, *.solid.ts, общие детали в src/solid и оболочка в src/app */
-const SOLID = ['src/**/*.solid.tsx', 'src/**/*.solid.ts', 'src/solid/**/*.{ts,tsx}', 'src/app/**/*.ts'];
-
 export default tseslint.config(
   { ignores: ['dist/**', 'node_modules/**', 'public/**'] },
   js.configs.recommended,
@@ -29,7 +26,7 @@ export default tseslint.config(
     },
   },
   {
-    files: SOLID,
+    files: ['src/**/*.{ts,tsx}'],
     ...solid,
     rules: {
       ...solid.rules,

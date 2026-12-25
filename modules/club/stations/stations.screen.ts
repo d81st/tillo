@@ -3,7 +3,6 @@ import { signalTimeUp } from '@/shared/timeup';
 import { formatDate, formatDuration, formatUZS, zoneLabel } from '@/shared/format';
 import { activityPaid as paid } from '@/shared/activity';
 import type { ClubReport } from './stations.report';
-import { solidPage } from '@/solid/page';
 import { rpc } from '@/shared/rpc';
 import { hallPlan, stationsList } from './stations.data';
 
@@ -13,8 +12,8 @@ const manageStations = (c: SettingsCtx) => c.canAny('stations.manage') && c.hasM
 export const stationsScreen: ScreenModule = {
   module: 'stations',
   pages: [
-    { path: '/stations', load: solidPage(() => import('./stations.page.solid')), module: 'stations', title: 'Столы', prefetch: [stationsList, hallPlan] },
-    { path: '/history', load: solidPage(() => import('./stations.history.page.solid')), module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'], title: 'История' },
+    { path: '/stations', load: () => import('./stations.page'), module: 'stations', title: 'Столы', prefetch: [stationsList, hallPlan] },
+    { path: '/history', load: () => import('./stations.history.page'), module: 'stations', perms: ['session.start', 'session.close', 'session.void', 'reports.view'], title: 'История' },
   ],
   nav: [
     { to: '/stations', label: 'Столы', icon: 'grid', module: 'stations', group: 'work', order: 40, tab: { order: 40 } },
@@ -29,11 +28,11 @@ export const stationsScreen: ScreenModule = {
   // Сигнал «время вышло» из сводки — подстраховка к локальному отсчёту на карточках
   onSummary: (s, notify) => s.timeUpSessions.forEach((t) => signalTimeUp(t.sessionId, t.stationName, notify)),
   settingsTabs: [
-    { value: 'stations', label: 'Точки', order: 60, visible: manageStations, load: () => import('./components/StationsTab.solid') },
-    { value: 'plan', label: 'План зала', order: 61, visible: manageStations, load: () => import('../plan/components/PlanEditor.solid') },
-    { value: 'rates', label: 'Тарифы', order: 62, visible: manageStations, load: () => import('./components/RatesTab.solid') },
+    { value: 'stations', label: 'Точки', order: 60, visible: manageStations, load: () => import('./components/StationsTab') },
+    { value: 'plan', label: 'План зала', order: 61, visible: manageStations, load: () => import('../plan/components/PlanEditor') },
+    { value: 'rates', label: 'Тарифы', order: 62, visible: manageStations, load: () => import('./components/RatesTab') },
   ],
-  settingsCards: [{ tab: 'business', visible: (c) => c.hasModule('stations'), load: () => import('./components/StationsSettingsCard.solid') }],
+  settingsCards: [{ tab: 'business', visible: (c) => c.hasModule('stations'), load: () => import('./components/StationsSettingsCard') }],
   tabTitle: (s) => (s.timeUpSessions.length ? `⏰ ${s.timeUpSessions.map((u) => u.stationName).join(', ')}` : null),
   sellsWith: ['stations'],
   cashLines: [{ channel: 'sessions', order: 10, module: 'stations', source: 'session', label: 'Сессии (время и бар на столе)', shiftLabel: 'Сессии' }],
@@ -60,7 +59,7 @@ export const stationsScreen: ScreenModule = {
       { label: 'Средняя сессия', value: formatDuration(r.kpi.avgSessionMinutes) },
       { label: 'Загрузка точек', value: `${r.kpi.occupancyPct}%` },
     ],
-    parts: [{ slot: 'main', order: 60, when: (r: ClubReport, on) => on && r.byStation.length > 0, load: () => import('./components/StationsReportCard.solid') }],
+    parts: [{ slot: 'main', order: 60, when: (r: ClubReport, on) => on && r.byStation.length > 0, load: () => import('./components/StationsReportCard') }],
     badge: (r: ClubReport) => `${r.kpi.sessionsCount} сесс.`,
     employeeSub: (e: { sessions: number }) => `${e.sessions} сесс. · `,
     csv: {
@@ -82,10 +81,10 @@ export const stationsScreen: ScreenModule = {
     closeBlock: (s) =>
       s.activeSessions > 0 ? { text: `Идут активные сессии: ${s.activeSessions}. Закройте их перед сдачей смены.`, to: '/stations', button: 'К столам' } : null,
     openHint: 'Откройте смену, чтобы стартовать сессии и продавать. Касса начнёт считаться с этого момента.',
-    report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport.solid') },
+    report: { when: (s, on) => on || !!s.sessionsCount, load: () => import('./components/StationsShiftReport') },
   },
   customer: {
-    sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits.solid') }],
+    sections: [{ order: 20, module: 'stations', load: () => import('./components/CustomerVisits') }],
     columns: [
       { key: 'visits', title: 'Визиты', align: 'right', width: '110px', value: (c) => (c.visits ? String(c.visits) : null) },
       { key: 'last', title: 'Был', width: '140px', value: (c) => (c.lastVisit ? formatDate(c.lastVisit) : null) },
@@ -113,11 +112,11 @@ export const stationsScreen: ScreenModule = {
     main: {
       order: 10,
       tab: (s) => ({ label: 'Столы', count: s ? `${s.stations.busy}/${s.stations.total}` : undefined }),
-      load: () => import('./components/pult/StationsPultBoard.solid'),
+      load: () => import('./components/pult/StationsPultBoard'),
     },
-    kpis: { order: 10, load: () => import('./components/pult/StationsPultKpis.solid') },
-    panels: [{ slot: 'lower', order: 10, load: () => import('./components/pult/StationsPultTimeline.solid') }],
-    alerts: { order: 10, load: () => import('./components/pult/StationsPultAlerts.solid') },
+    kpis: { order: 10, load: () => import('./components/pult/StationsPultKpis') },
+    panels: [{ slot: 'lower', order: 10, load: () => import('./components/pult/StationsPultTimeline') }],
+    alerts: { order: 10, load: () => import('./components/pult/StationsPultAlerts') },
     money: (r, on) => ({ label: 'Время', value: r.directions.timeRevenue ?? 0, color: 'bg-primary', show: (r.directions.timeRevenue ?? 0) > 0 || on }),
   },
   // Бар — на занятый стол: оплата при закрытии сессии

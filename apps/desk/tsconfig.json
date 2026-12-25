@@ -38,7 +38,7 @@
   },
   "include": [
     "src",
-    "../../modules/**/*.solid.tsx",
+    "../../modules/**/*.tsx",
     "../hub/src/catalog/*.ts",
     "../hub/src/core/*/*.manifest.ts",
     "../hub/src/types/*.d.ts",

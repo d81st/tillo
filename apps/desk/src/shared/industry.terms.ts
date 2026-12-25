@@ -1,3 +1,5 @@
+import type { Accessor } from 'solid-js';
+import { useAuth } from './auth';
 import type { Industry } from './types';
 
 /** Слова на экране по отрасли: в магазине «Бар» — это «Касса», «бар сегодня» — «продажи сегодня» */
@@ -32,4 +34,10 @@ export function termsFor(industry: Industry): Terms {
     return { bar: 'Товары', barToday: 'Товары сегодня', onBar: 'в наличии', sales: 'Товары', salesLine: 'Товары (отдельные продажи)', cost: 'Себестоимость товаров', revision: 'Пересчёт товара', cooks: false, toOrder: false };
   }
   return { bar: 'Бар', barToday: 'Бар сегодня', onBar: 'на баре', sales: 'Бар', salesLine: 'Бар (отдельные продажи)', cost: 'Себестоимость бара', revision: 'Ревизия бара', cooks: true, toOrder: false };
+}
+
+/** Слова на экране по отрасли: «Бар» в клубе, «Касса» в магазине — живые, по входу */
+export function useTerms(): Accessor<Terms> {
+  const { user } = useAuth();
+  return () => termsFor((user()?.industry as Industry | undefined) ?? 'game_club');
 }

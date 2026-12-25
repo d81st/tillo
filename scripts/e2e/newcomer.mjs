@@ -18,7 +18,11 @@ const open = async () => {
   const btn = (name) => p.getByRole('button', { name });
   const sheet = () => p.locator('[role=dialog]').last();
   const fill = (n, v) => sheet().locator('input:visible').nth(n).fill(v);
-  const go = (path) => p.goto(BASE + path);
+  /** Сохранили — окно закрылось — уходим: полная загрузка страницы раньше ответа оборвала бы запрос */
+  const go = async (path) => {
+    await p.locator('[role=dialog]').first().waitFor({ state: 'detached' });
+    await p.goto(BASE + path);
+  };
   return { p, btn, sheet, fill, go };
 };
 const text = async (l) => (await l.innerText()).replace(/\s+/g, ' ');

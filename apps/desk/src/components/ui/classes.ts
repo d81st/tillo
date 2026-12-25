@@ -2,8 +2,7 @@ import { cva } from 'class-variance-authority';
 import { cn } from '@/lib/utils';
 
 /**
- * Классы деталей shadcn — один источник для solid/components/ui/*.solid.tsx.
- * Пока сайт переходит на Solid по разделам, обе версии детали выглядят одинаково, потому что берут классы отсюда.
+ * Классы основных деталей: кнопка, окно, меню, поля, вкладки. Детали — рядом, поля и строки экранов — shared/ui.
  */
 
 /* ---------- Кнопка ---------- */
@@ -194,7 +193,7 @@ export const inputGroupAddon = 'text-[14px] text-muted-foreground';
 
 /* ---------- Всплывающее окно рядом с полем (выбор даты) ---------- */
 
-/** Начало анимации — от поля: переменная точки начала у Radix и у Kobalte своя, её добавляет деталь */
+/** Начало анимации — от поля: точку добавляет деталь (переменная Kobalte) */
 export const popoverContent = 'z-110 animate-pop-in rounded-[16px] border border-border-strong bg-card p-2.5 shadow-[var(--shadow)] focus:outline-none';
 
 /* ---------- Календарь ---------- */
@@ -229,7 +228,7 @@ export const calendarRoot = 'relative select-none';
 
 /* ---------- Выпадающее меню ---------- */
 
-/** Окно меню «⋯» (без origin — у Radix и Kobalte своя переменная) */
+/** Окно меню «⋯» */
 export const menuContent = 'z-100 max-w-[min(320px,calc(100vw_-_24px))] min-w-[220px] animate-pop-in rounded-[14px] border border-border-strong bg-card p-1.5 shadow-[var(--shadow)]';
 /** Пункт меню; data-variant=destructive — опасное действие */
 export const menuItem = [
@@ -280,7 +279,7 @@ export const radioCardItem =
 export const radioDot =
   'size-5 shrink-0 rounded-full border-2 border-border-strong group-data-[state=checked]/radio:border-primary group-data-[state=checked]/radio:shadow-[inset_0_0_0_4px_var(--surface),inset_0_0_0_10px_var(--accent)]';
 
-/* Вкладки (tabs.solid.tsx): bar — плашка с равными вкладками, chips — «таблетки» (Настройки) */
+/* Вкладки (tabs.tsx): bar — плашка с равными вкладками, chips — «таблетки» (Настройки) */
 export const tabsListBar =
   'grid auto-cols-[minmax(max-content,1fr)] grid-flow-col gap-1 overflow-x-auto overscroll-x-contain rounded-[14px] border border-border bg-card p-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden';
 export const tabsListChips = 'flex flex-wrap gap-2 [&::-webkit-scrollbar]:hidden';

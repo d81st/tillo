@@ -1,4 +1,4 @@
-/** Классы карточки показателя (KpiCard.solid.tsx) */
+/** Классы карточки показателя (KpiCard.tsx) */
 
 export const kpiCard =
   'relative flex min-w-0 flex-col gap-1.5 overflow-hidden rounded-lg border border-border bg-card px-4 pt-3.5 pb-3 print:break-inside-avoid print:border-[#ccc] max-[601px]:px-3 max-[601px]:pt-3';

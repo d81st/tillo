@@ -4,4 +4,3 @@ dist/
 *.log
 apps/hub/public/
 tsconfig.tsbuildinfo
-apps/desk/public/*.png

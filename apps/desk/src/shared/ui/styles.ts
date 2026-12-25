@@ -20,7 +20,7 @@ type LineVariant = 'sub' | 'total' | 'boxed';
 /** Строка: вложенная (sub), итоговая (total) или на плашке (boxed). Подпись и сумма читают вариант через data-variant */
 export const lineRow = (variant?: LineVariant, className?: string) => ({
   'data-variant': variant,
-  className: cn(LINE.base, variant && LINE[variant], className),
+  class: cn(LINE.base, variant && LINE[variant], className),
 });
 export const lineLabel =
   'flex min-w-0 flex-1 items-center gap-2 text-foreground [overflow-wrap:anywhere] [&_small]:text-[12px] [&_small]:text-muted-foreground group-data-[variant=sub]/line:text-muted-foreground group-data-[variant=total]/line:font-bold';
@@ -43,7 +43,7 @@ const ITEM = {
 export const cardItem = ({ button, debtor, className }: { button?: boolean; debtor?: boolean; className?: string } = {}) => ({
   'data-slot': 'item',
   'data-variant': debtor ? 'debtor' : undefined,
-  className: cn(ITEM.base, button && ITEM.button, debtor && ITEM.debtor, className),
+  class: cn(ITEM.base, button && ITEM.button, debtor && ITEM.debtor, className),
 });
 export const itemMain = 'min-w-0 flex-1';
 export const itemTitle =
@@ -84,8 +84,10 @@ export const sectionLink = '-my-3 inline-flex items-center gap-1 py-3 font-sans 
 
 /** Сетка товаров: 2 → 3 (≥560) → 5 (≥900) колонок; с боковым меню на 1024–1279 — 4, на ≥1500 — 6 */
 export const productGrid = 'grid grid-cols-2 gap-2 min-[560px]:grid-cols-3 min-[900px]:grid-cols-5 lg:max-[1280px]:grid-cols-4 min-[1500px]:grid-cols-6';
-/** Плитка товара; в корзине — синяя рамка и подложка. Нажатие без мыши подсвечивает рамку */
-/** minus — на плитке есть «− 2»: снизу место под него. Без него выбранная плитка не растёт, и соседние не прыгают под пальцем */
+/**
+ * Плитка товара; в корзине — синяя рамка и подложка. Нажатие без мыши подсвечивает рамку.
+ * minus — на плитке есть «− 2»: снизу место под него. Без него выбранная плитка не растёт, и соседние не прыгают под пальцем
+ */
 export const productCard = (inCart?: boolean, minus = true) =>
   cn(
     'relative flex min-h-[84px] min-w-0 flex-col gap-1 rounded-lg border border-border bg-card bg-[linear-gradient(180deg,rgba(255,255,255,0.022),rgba(255,255,255,0)_42%)] p-3 text-left',

@@ -1,7 +1,7 @@
 import type { Component, JSX as SolidJSX } from 'solid-js';
 import type { IconName } from './icon-paths';
 import type { ModuleKey, Permission, Role, Summary, User } from './types';
-import type { Prefetchable } from '../solid/shared/hooks';
+import type { Prefetchable } from './hooks';
 
 /**
  * Экран модуля (ядро + модули, шаг 6): страницы, пункты меню, вкладки, заголовки, значки и строки сводки, которые
@@ -110,7 +110,7 @@ interface StaffScreen {
   perms?: Array<PermItem & { group: string; groupOrder: number }>;
   /** Роли сотрудников модуля в списке «Роль» */
   roles?: Array<{ role: Role; label: string; when?(c: AccessCtx): boolean }>;
-  /** Поля в карточке сотрудника — мастер и процент от услуг (их значения сохраняет ядро). Компонент на Solid:
+  /** Поля в карточке сотрудника — мастер и процент от услуг (их значения сохраняет ядро). Компонент:
    *  карточка сотрудника — Solid-страница */
   fields?: SolidPartLoader<StaffFieldsProps>;
   /** Другие подписи групп прав при включённом модуле: «Смены» → «Смены и сессии» */
@@ -213,7 +213,7 @@ export interface CashLine {
   cashLabel?: string;
 }
 
-/** Часть модуля на Solid — для экранов ядра, которые уже на Solid (solid/shared/ScreenPart.solid.tsx) */
+/** Часть модуля для экранов ядра (shared/ScreenPart.tsx) */
 export type SolidPartLoader<P> = () => Promise<{ default: (props: P) => SolidJSX.Element }>;
 
 /* Отчёт и смена приходят с сервера с полями частей отраслей — у ядра для них нет типов */

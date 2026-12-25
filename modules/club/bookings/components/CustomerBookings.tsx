@@ -1,0 +1,46 @@
+import { Show } from 'solid-js';
+import { cn } from '@/lib/utils';
+import { formatDateTime } from '@/shared/format';
+import { InfoSection } from '@/core/customers/components/InfoSection';
+import { createLiveQuery } from '@/shared/hooks';
+import { Skeleton, lineLabel, lineRow, lineStack, lineValue } from '@/shared/ui';
+import { rpc } from '@/shared/rpc';
+
+/** Карточка клиента, «Подробно»: сколько раз бронировал, приходил и не приходил (живое — тема bookings) */
+export default function CustomerBookings(props: { detail: { id: number } }) {
+  const data = createLiveQuery({ source: () => props.detail.id, fetch: (id) => rpc.club.bookings.ofCustomer({ customerId: id }), topics: ['bookings'] });
+  return (
+    <InfoSection icon="calendar" title="Брони">
+      <Show when={data.data()} fallback={<Skeleton lines={1} />}>
+        {(d) => (
+          <Show when={d().total > 0} fallback={<div class="text-muted-foreground">Броней не было</div>}>
+            <div class={lineStack}>
+              <div {...lineRow()}>
+                <span class={lineLabel}>Бронировал</span>
+                <span class={lineValue}>{d().total} раз</span>
+              </div>
+              <div {...lineRow()}>
+                <span class={lineLabel}>Пришёл</span>
+                <span class={cn(lineValue, 'text-money-in print:text-black')}>{d().arrived}</span>
+              </div>
+              <div {...lineRow()}>
+                <span class={lineLabel}>Не пришёл</span>
+                <span class={cn(lineValue, d().noShow > 0 ? 'text-money-out print:text-black' : '')}>{d().noShow}</span>
+              </div>
+              <div {...lineRow()}>
+                <span class={lineLabel}>Отменено</span>
+                <span class={lineValue}>{d().cancelled}</span>
+              </div>
+              <Show when={d().rows[0]}>
+                <div {...lineRow()}>
+                  <span class={lineLabel}>Последняя</span>
+                  <span class={lineValue}>{formatDateTime(d().rows[0].startsAt)}</span>
+                </div>
+              </Show>
+            </div>
+          </Show>
+        )}
+      </Show>
+    </InfoSection>
+  );
+}

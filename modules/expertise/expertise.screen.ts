@@ -1,5 +1,4 @@
 import type { ScreenModule } from '@/shared/screens';
-import { solidPage } from '@/solid/page';
 
 const PERMS = ['expertise.manage', 'expertise.pay', 'expertise.own', 'reports.view'] as const;
 
@@ -7,8 +6,8 @@ const PERMS = ['expertise.manage', 'expertise.pay', 'expertise.own', 'reports.vi
 export const expertiseScreen: ScreenModule = {
   module: 'expertise',
   pages: [
-    { path: '/expertise', load: solidPage(() => import('./expertise.page.solid')), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' },
-    { path: '/expertise/:id', load: solidPage(() => import('./case.page.solid')), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' },
+    { path: '/expertise', load: () => import('./expertise.page'), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' },
+    { path: '/expertise/:id', load: () => import('./case.page'), module: 'expertise', perms: [...PERMS], title: 'Автоэкспертиза' },
   ],
   nav: [{ to: '/expertise', label: 'Автоэкспертиза', icon: 'scan', module: 'expertise', perms: [...PERMS], group: 'work', order: 90, tab: { order: 90, label: 'Дела' } }],
   home: (u) => (u.role === 'master' && u.modules.includes('expertise') && !u.modules.includes('salon') && !u.modules.includes('school') ? '/expertise' : null),

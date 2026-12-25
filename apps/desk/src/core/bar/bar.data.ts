@@ -1,5 +1,5 @@
 import { rpc } from '@/shared/rpc';
-import { liveData } from '@/solid/shared/hooks';
+import { liveData } from '@/shared/hooks';
 
 /** Запросы «Бара» — одно описание для страницы и маршрута, который грузит их заранее (core.screen.ts, `prefetch`) */
 export const productsList = liveData({ queryKey: ['products.list'], fetch: () => rpc.products.list(), topics: ['products'], pollMs: 30000 });

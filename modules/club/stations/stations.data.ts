@@ -1,5 +1,5 @@
 import { rpc } from '@/shared/rpc';
-import { liveData } from '@/solid/shared/hooks';
+import { liveData } from '@/shared/hooks';
 
 /**
  * Запросы «Столов» — одно описание на всех (учебник, глава 29): страница «Столы», части пульта (stations.live.ts)

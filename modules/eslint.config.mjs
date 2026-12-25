@@ -1,5 +1,5 @@
 // Проверка кода модулей (ESLint): у modules/ нет своего package.json, поэтому проверки apps/hub и apps/desk сюда не
-// заглядывают. Правила — те же: серверная часть (*.ts) — как у сервера, экраны (*.solid.tsx) — как у экранов Solid.
+// заглядывают. Правила — те же: серверная часть (*.ts) — как у сервера, экраны (*.tsx) — как у экранов Solid.
 // Типы берутся из проектов приложений: серверные файлы входят в apps/hub/tsconfig.json, экраны — в apps/desk/tsconfig.json.
 import js from '@eslint/js';
 import solid from 'eslint-plugin-solid/configs/typescript';
@@ -24,7 +24,7 @@ export default tseslint.config(
   },
   { files: ['**/*.ts'], languageOptions: { globals: globals.node } },
   {
-    files: ['**/*.solid.tsx'],
+    files: ['**/*.tsx'],
     ...solid,
     languageOptions: { ...solid.languageOptions, globals: globals.browser },
     // Как у экранов (apps/desk/eslint.config.mjs): правило реактивности не понимает наши хуки — до Solid 2

@@ -1,7 +1,7 @@
 import { createMemo, createSignal, onCleanup } from 'solid-js';
 import { EMPTY_DETAILS, repriceDetails, totalsOf, type CaseDetails, type Missing } from '../valuation/index';
 import { ApiError, errorMessage } from '@/shared/api';
-import { onLive } from '@/solid/shared/live';
+import { onLive } from '@/shared/live';
 import { FIELD_LABELS } from './constants';
 import { badBasic, badDetail, basicsOf, same, type Basics, type EditConflict, type SaveState } from './draft.rules';
 import type { ConclusionState, ExpertiseCase, ExpertiseDetail } from '../expertise.types';

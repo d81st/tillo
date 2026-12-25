@@ -45,7 +45,7 @@ const files = {
   [`${key}.service.ts`]: 'service.ts.tpl',
   [`${key}.server.ts`]: 'server.ts.tpl',
   [`${key}.report.ts`]: 'report.ts.tpl',
-  [`${key}.page.solid.tsx`]: 'page.solid.tsx.tpl',
+  [`${key}.page.tsx`]: 'page.tsx.tpl',
   [`${key}.screen.ts`]: 'screen.ts.tpl',
 };
 

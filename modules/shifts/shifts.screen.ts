@@ -1,5 +1,4 @@
 import type { ScreenModule } from '@/shared/screens';
-import { solidPage } from '@/solid/page';
 import { currentShift, shiftHistory } from './shifts.data';
 
 /**
@@ -8,12 +7,12 @@ import { currentShift, shiftHistory } from './shifts.data';
  */
 export const shiftsScreen: ScreenModule = {
   module: 'shifts',
-  pages: [{ path: '/shift', load: solidPage(() => import('./shifts.page.solid')), module: 'shifts', title: 'Смена', prefetch: [currentShift, shiftHistory] }],
+  pages: [{ path: '/shift', load: () => import('./shifts.page'), module: 'shifts', title: 'Смена', prefetch: [currentShift, shiftHistory] }],
   nav: [{ to: '/shift', label: 'Смена', icon: 'shift', module: 'shifts', hideFor: ['master', 'waiter', 'cook'], group: 'work', order: 90, tab: { order: 90 } }],
-  shift: { open: () => import('./components/ShiftOpener.solid') },
+  shift: { open: () => import('./components/ShiftOpener') },
   pult: {
-    alerts: { order: 10, when: (c, on) => on && c.can('shift.confirm'), load: () => import('./components/ShiftPultAlerts.solid') },
-    team: { order: 10, load: () => import('./components/ShiftPultTeam.solid') },
-    banner: { order: 10, when: (c, on) => on && c.can('shift.open'), load: () => import('./components/ShiftPultBanner.solid') },
+    alerts: { order: 10, when: (c, on) => on && c.can('shift.confirm'), load: () => import('./components/ShiftPultAlerts') },
+    team: { order: 10, load: () => import('./components/ShiftPultTeam') },
+    banner: { order: 10, when: (c, on) => on && c.can('shift.open'), load: () => import('./components/ShiftPultBanner') },
   },
 };

@@ -1,12 +1,11 @@
 import type { ScreenModule } from '@/shared/screens';
-import { solidPage } from '@/solid/page';
 
 const PERMS = ['__KEY__.manage', '__KEY__.pay', 'reports.view'] as const;
 
 /** __LABEL__: страница в меню «Работа», строка кассы «Оплата» и подписи аудита */
 export const __KEY__Screen: ScreenModule = {
   module: '__KEY__',
-  pages: [{ path: '/__KEY__', load: solidPage(() => import('./__KEY__.page.solid')), module: '__KEY__', perms: [...PERMS], title: '__LABEL__' }],
+  pages: [{ path: '/__KEY__', load: () => import('./__KEY__.page'), module: '__KEY__', perms: [...PERMS], title: '__LABEL__' }],
   nav: [{ to: '/__KEY__', label: '__LABEL__', icon: '__ICON__', module: '__KEY__', perms: [...PERMS], group: 'work', order: 90, tab: { order: 90, label: '__LABEL__' } }],
   customerPerms: ['__KEY__.manage', '__KEY__.pay'],
   staff: {

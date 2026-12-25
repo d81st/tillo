@@ -1,5 +1,4 @@
 import { screens, type ScreenModule } from '../shared/screens';
-import { solidPage } from '../solid/page';
 import { productsList, salesList } from './bar/bar.data';
 import { businessSettings } from './settings/settings.data';
 import { customersList } from './customers/customers.data';
@@ -11,20 +10,20 @@ const HIDE_STAFF = ['master', 'waiter', 'cook'] as const;
 export const coreScreen: ScreenModule = {
   module: 'core',
   pages: [
-    { path: '/bar', load: solidPage(() => import('./bar/bar.page.solid')), module: 'bar', title: 'Бар', prefetch: [productsList, salesList, businessSettings] },
-    { path: '/stock-count', load: solidPage(() => import('./bar/bar.count.page.solid')), module: 'bar', perms: ['bar.sell', 'bar.manage'], title: 'Ревизия склада' },
-    { path: '/reports', load: solidPage(() => import('./reports/reports.page.solid')), perms: ['reports.view'], title: 'Отчёты' },
-    { path: '/debtors', load: solidPage(() => import('./debts/debts.page.solid')), module: 'debts', perms: ['debts.manage', 'reports.view'], title: 'Должники' },
+    { path: '/bar', load: () => import('./bar/bar.page'), module: 'bar', title: 'Бар', prefetch: [productsList, salesList, businessSettings] },
+    { path: '/stock-count', load: () => import('./bar/bar.count.page'), module: 'bar', perms: ['bar.sell', 'bar.manage'], title: 'Ревизия склада' },
+    { path: '/reports', load: () => import('./reports/reports.page'), perms: ['reports.view'], title: 'Отчёты' },
+    { path: '/debtors', load: () => import('./debts/debts.page'), module: 'debts', perms: ['debts.manage', 'reports.view'], title: 'Должники' },
     // Клиенты с долгами и историей — тем, кто работает с деньгами клиентов (права собираются из модулей, как на сервере)
-    { path: '/customers', load: solidPage(() => import('./customers/customers.page.solid')), perms: () => screens().flatMap((s) => s.customerPerms ?? []), title: 'Клиенты', prefetch: [customersList] },
-    { path: '/expenses', load: solidPage(() => import('@modules/expenses/expenses.page.solid')), module: 'expenses', perms: ['expenses.manage', 'reports.view'], title: 'Расходы' },
-    { path: '/staff', load: solidPage(() => import('./staff/staff.page.solid')), perms: ['staff.manage'], title: 'Сотрудники', prefetch: [staffList] },
-    { path: '/payroll', load: solidPage(() => import('@modules/payroll/payroll.page.solid')), perms: ['payroll.manage'], title: 'Зарплата' },
-    { path: '/audit', load: solidPage(() => import('@modules/audit/audit.page.solid')), perms: ['audit.view'], title: 'Аудит' },
-    { path: '/settings', load: solidPage(() => import('./settings/settings.page.solid')), title: 'Настройки' },
-    { path: '/businesses', load: solidPage(() => import('./platform/platform.businesses.page.solid')), title: 'Все мои бизнесы' },
-    { path: '/developers', load: solidPage(() => import('./api/api.docs.page.solid')), bare: true, public: true },
-    { path: '/pay/test/:token', load: solidPage(() => import('./payments/payments.test.page.solid')), bare: true, public: true },
+    { path: '/customers', load: () => import('./customers/customers.page'), perms: () => screens().flatMap((s) => s.customerPerms ?? []), title: 'Клиенты', prefetch: [customersList] },
+    { path: '/expenses', load: () => import('@modules/expenses/expenses.page'), module: 'expenses', perms: ['expenses.manage', 'reports.view'], title: 'Расходы' },
+    { path: '/staff', load: () => import('./staff/staff.page'), perms: ['staff.manage'], title: 'Сотрудники', prefetch: [staffList] },
+    { path: '/payroll', load: () => import('@modules/payroll/payroll.page'), perms: ['payroll.manage'], title: 'Зарплата' },
+    { path: '/audit', load: () => import('@modules/audit/audit.page'), perms: ['audit.view'], title: 'Аудит' },
+    { path: '/settings', load: () => import('./settings/settings.page'), title: 'Настройки' },
+    { path: '/businesses', load: () => import('./platform/platform.businesses.page'), title: 'Все мои бизнесы' },
+    { path: '/developers', load: () => import('./api/api.docs.page'), bare: true, public: true },
+    { path: '/pay/test/:token', load: () => import('./payments/payments.test.page'), bare: true, public: true },
   ],
   nav: [
     { to: '/', label: 'Пульт', icon: 'home', hideFor: [...HIDE_STAFF], group: 'work', order: 10, tab: { order: 10 } },

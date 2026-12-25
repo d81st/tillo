@@ -1,5 +1,5 @@
 import { rpc } from '@/shared/rpc';
-import { liveData } from '@/solid/shared/hooks';
+import { liveData } from '@/shared/hooks';
 
 /**
  * ПК-зал: кассы, компьютеры, итоги дня, смены — один запрос на настройки и обе части пульта (учебник, главы 29 и 37).

@@ -1,0 +1,44 @@
+import { Show } from 'solid-js';
+import { formatTime, isoDate, plural } from '@/shared/format';
+import type { PultCtx } from '@/shared/screens';
+import { DashKpi } from '@modules/pult/components/parts';
+import { useAuth } from '@/shared/auth';
+import { createLiveQuery } from '@/shared/hooks';
+import { useNavigate } from '@/shared/router';
+import { useSummary } from '@/shared/summary';
+import { BOOKING_TOPICS } from '../../../bookings/bookings.time';
+import { rpc } from '@/shared/rpc';
+
+/**
+ * Пульт: плитка «Брони сегодня». Бронь с другого
+ * устройства или из Telegram меняет число сразу (раньше — опрос раз в минуту).
+ */
+export default function StationsPultKpis(props: PultCtx & { i: number }) {
+  const navigate = useNavigate();
+  const { hasModule } = useAuth();
+  const sm = useSummary();
+  const withBookings = () => hasModule('bookings');
+  const dayISO = () => isoDate(new Date(props.window.from));
+  const bk = createLiveQuery({
+    source: () => [withBookings(), dayISO(), props.refreshKey] as const,
+    fetch: ([on, d]) => (on ? rpc.club.bookings.day({ date: d }) : Promise.resolve(null)),
+    topics: BOOKING_TOPICS,
+    pollMs: 60000,
+  });
+  const upcoming = () => sm()?.bookings?.upcoming ?? [];
+  const bookingsToday = () => (bk.data()?.rows ?? []).filter((b) => b.status === 'booked' || b.status === 'arrived');
+  return (
+    <Show when={withBookings()}>
+      <DashKpi
+        i={props.i}
+        icon="calendar"
+        label="Брони сегодня"
+        onClick={() => navigate('/bookings')}
+        sub={upcoming()[0] ? `ближайшая ${formatTime(upcoming()[0].startsAt)} · ${upcoming()[0].stationName}` : 'больше нет'}
+      >
+        {bookingsToday().length}
+        <small> {plural(bookingsToday().length, 'бронь', 'брони', 'броней')}</small>
+      </DashKpi>
+    </Show>
+  );
+}

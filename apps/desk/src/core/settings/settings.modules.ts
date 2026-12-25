@@ -4,7 +4,7 @@ import type { ModuleKey } from '../../shared/types';
 
 /**
  * Выбор модулей — общее для первого входа и «Настройки → Модули»: какие плитки показать и что
- * включается и выключается вместе. Разметка — в ModulesPicker.tsx и ModulesPicker.solid.tsx.
+ * включается и выключается вместе. Разметка — в ModulesPicker.tsx и ModulesPicker.tsx.
  */
 
 export type Direction = (typeof DIRECTIONS)[number];

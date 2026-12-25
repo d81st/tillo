@@ -3,7 +3,7 @@ import './shared/storageMigrate';
 // До первой отрисовки: переводчик браузера не должен ронять экран
 import './shared/translateGuard';
 import { createComponent, render } from 'solid-js/web';
-import { App } from './app/root.solid';
+import { App } from './app/root';
 import { startSession } from './app/session';
 // Шрифты лежат в самом приложении: быстрее, без чужих серверов и работают в офлайн-режиме
 import '@fontsource-variable/manrope/wght.css';
@@ -36,6 +36,6 @@ window.addEventListener('vite:preloadError', (e) => {
   if (reloadForNewBuild()) e.preventDefault();
 });
 
-// Вход поднимается сразу (refresh-cookie), приложение — на Solid с TanStack Router (app/root.solid.tsx)
+// Вход поднимается сразу (refresh-cookie), приложение — app/root.tsx
 startSession();
 render(() => createComponent(App, {}), document.getElementById('root')!);

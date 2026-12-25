@@ -6,7 +6,7 @@ import type { ModuleKey, Permission, User } from '../shared/types';
 
 /**
  * Вход в приложение: кто вошёл, его права и модули, вход и выход, переход в другой
- * бизнес. Одно состояние на вкладку — страницы получают его через оболочку (solid/shell.ts → useAuth).
+ * бизнес. Одно состояние на вкладку — страницы получают его через оболочку (shared/shell.ts → useAuth).
  */
 const [user, setUser] = createSignal<User | null>(null);
 const [loading, setLoading] = createSignal(true);

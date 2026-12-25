@@ -1,4 +1,4 @@
-import { sharedLiveQuery } from '@/solid/shared/hooks';
+import { sharedLiveQuery } from '@/shared/hooks';
 import { stationsList } from './stations.data';
 
 /**

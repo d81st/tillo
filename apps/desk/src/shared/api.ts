@@ -43,7 +43,7 @@ export function setToken(token: string | null) {
   const changed = token !== accessToken;
   accessToken = token;
   if (!token) etagCache.clear();
-  // Канал живых данных переоткрывается с новым входом (solid/shared/live.ts)
+  // Канал живых данных переоткрывается с новым входом (shared/live.ts)
   if (changed) apiEvents.dispatchEvent(new Event('token'));
 }
 

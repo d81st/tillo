@@ -1,5 +1,5 @@
 import { rpc } from '@/shared/rpc';
-import { liveData } from '@/solid/shared/hooks';
+import { liveData } from '@/shared/hooks';
 
 /** Список клиентов по поиску (источник — строка поиска; раздел открывается с пустой) — для страницы и маршрута */
 export const customersList = liveData({

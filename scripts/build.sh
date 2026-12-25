@@ -4,12 +4,6 @@
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 
-echo "==> Иконки PWA (хранятся в репозитории как base64)"
-for f in "$ROOT"/apps/desk/public/*.png.b64; do
-  [ -e "$f" ] || continue
-  base64 -d "$f" > "${f%.b64}"
-done
-
 echo "==> Пакеты (рабочие пространства npm: apps/hub и apps/desk — одна установка в корне)"
 cd "$ROOT"
 npm ci --include=dev
@@ -22,7 +16,6 @@ npm run build --workspace @tillo/hub
 cd "$ROOT/apps/hub"
 rm -rf public
 cp -r "$ROOT/apps/desk/dist" public
-find public -name "*.b64" -delete
 
 echo "==> Файлы сайта — сжатые копии (br, gzip): сервер отдаёт готовые"
 node "$ROOT/scripts/press.mjs" public

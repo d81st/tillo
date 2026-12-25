@@ -66,7 +66,7 @@ export {
 } from './core/telegram/index.js';
 
 /** Документы по шаблону (Word): вид документа модуля, выдача, сборка .docx; для тестов — маленький .docx и его текст */
-export { issueState, renderDocument, type DocumentField, type DocumentKind, type IssueState } from './core/documents/index.js';
+export { issueState, renderDocument, type DocumentField, type DocumentKind } from './core/documents/index.js';
 /** Сборка .docx и чтение его текста — тестам бланков. Функцией: большие библиотеки Word не должны грузиться вместе с сервером */
 export const docxTools = async () => ({ ...(await import('./core/documents/documents.docx.js')), ...(await import('./core/documents/documents.testkit.js')) });
 /** Вложения: свои фото и документы у объектов модуля */
@@ -82,7 +82,7 @@ export { MODULES_DIR } from './paths.js';
 /** Онлайн-оплата (пополнение баланса гостя ПК-зала по ссылке): счёт, его состояние, включена ли у бизнеса */
 export { createOnlineInvoice, getOnlinePayment, onlineConfig } from './core/payments/index.js';
 /** Лицо бизнеса (логотип, цвет) — для страниц модуля без входа; услуга не подключена — null */
-export { brandKit, brandMark, brandOf, type BrandView } from './core/brand/index.js';
+export { brandKit, brandMark, brandOf } from './core/brand/index.js';
 /** Подписка бизнеса и оплата за единицы модуля (компьютеры ПК-зала) */
 export { DEFAULT_GRACE_DAYS, subscriptionOf } from './core/lib/subscription.js';
 export type { BillingUnit } from './core/billing/billing.units.js';

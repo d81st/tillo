@@ -18,15 +18,15 @@ export const pchallScreen: ScreenModule = {
       label: 'ПК-зал',
       order: 30,
       visible: (c) => c.hasModule('pchall') && c.canAny('settings.manage', 'reports.view'),
-      load: () => import('./components/PcHallSettings.solid'),
+      load: () => import('./components/PcHallSettings'),
     },
   ],
   // Пульт (глава 37): ПК-зал — главная панель; если у клуба есть и столы, главная — они, а ПК-зал — панель под показателями
   pult: {
     sells: true,
-    main: { order: 20, when: (c, on) => on && seesHall(c) && !c.hasModule('stations'), tab: () => ({ label: 'ПК-зал' }), load: () => import('./components/PcHallPult.solid') },
-    panels: [{ slot: 'top', order: 5, when: (c, on) => on && seesHall(c) && c.hasModule('stations'), load: () => import('./components/PcHallPult.solid') }],
-    alerts: { order: 20, when: (c, on) => on && seesHall(c), load: () => import('./components/PcHallPultAlerts.solid') },
+    main: { order: 20, when: (c, on) => on && seesHall(c) && !c.hasModule('stations'), tab: () => ({ label: 'ПК-зал' }), load: () => import('./components/PcHallPult') },
+    panels: [{ slot: 'top', order: 5, when: (c, on) => on && seesHall(c) && c.hasModule('stations'), load: () => import('./components/PcHallPult') }],
+    alerts: { order: 20, when: (c, on) => on && seesHall(c), load: () => import('./components/PcHallPultAlerts') },
     money: (r, on) => ({ label: 'ПК-зал', value: r.directions.pcRevenue ?? 0, color: 'bg-primary', show: (r.directions.pcRevenue ?? 0) > 0 || on }),
   },
   activity: {
