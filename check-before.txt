@@ -1,0 +1,30 @@
+﻿Проверка профиля Tillo 1.1 на runnervm8z2it (в файле состояния: профиль не ставился):
+✗ Не перезагружаться, пока на компьютере есть вошедший пользователь — NoAutoRebootWithLoggedOnUsers: нет вместо 1
+✗ Автоматическое обновление Windows выключено полностью: ничего не скачивается и не ставится само — NoAutoUpdate: 0 вместо 1
+✗ Часы активности 10:00–03:00: в них Windows не перезагружается — SetActiveHours: нет вместо 1; ActiveHoursStart: 8 вместо 10; ActiveHoursEnd: нет вместо 3
+✗ Не менять драйверы через Центр обновления Windows — ExcludeWUDriversInQualityUpdate: нет вместо 1
+✗ Диагностические данные — минимум, который разрешает Windows 11 Pro — AllowTelemetry: 0 вместо 1; DoNotShowFeedbackNotifications: нет вместо 1
+✗ Реклама, «рекомендации» и советы Windows выключены — DisabledByGroupPolicy: нет вместо 1; DisableWindowsSpotlightFeatures: нет вместо 1; DisableSoftLanding: нет вместо 1; DisableCloudOptimizedContent: нет вместо 1; DisableTailoredExperiencesWithDiagnosticData: нет вместо 1
+✗ Copilot и Recall выключены — TurnOffWindowsCopilot: нет вместо 1; DisableAIDataAnalysis: нет вместо 1
+✗ Виджеты, новости и интересы выключены; поиск в «Пуске» без подсказок из интернета — AllowNewsAndInterests: нет вместо 0; EnableFeeds: нет вместо 0; DisableSearchBoxSuggestions: нет вместо 1
+✗ План электропитания «Высокая производительность» — сейчас 381b4222-f694-41f0-9685-ff5bb260df2e
+✓ Быстрый запуск Windows (гибридное выключение) выключен
+✗ Аппаратное планирование видеопамяти включено — HwSchMode: нет вместо 2
+✗ Запись игрового процесса и оверлей Xbox Game Bar выключены — AllowGameDVR: нет вместо 0
+✗ Обмен обновлениями между компьютерами (Delivery Optimization) выключен — DODownloadMode: нет вместо 0
+✗ Автообновление приложений Microsoft Store выключено — AutoDownload: нет вместо 2
+✗ OneDrive выключен — DisableFileSyncNGSC: нет вместо 1
+✗ Edge не работает в фоне и не запускается заранее — BackgroundModeEnabled: нет вместо 0; StartupBoostEnabled: нет вместо 0
+✗ Служба диагностики (DiagTrack) и отправка отчётов об ошибках выключены — Disabled: нет вместо 1
+✗ Синхронизация настроек и облачный буфер обмена выключены; геолокация и загрузка карт выключены — AllowCrossDeviceClipboard: нет вместо 0; AllowClipboardHistory: нет вместо 0; DisableSettingSync: нет вместо 2; DisableSettingSyncUserOverride: нет вместо 1; DisableLocation: нет вместо 1; AutoDownloadAndUpdateMapData: нет вместо 0
+✓ Фоновые задачи сбора данных Windows отключены (оценка совместимости, программа улучшения, диагностика диска, карты, отзывы)
+✗ Всплывающие уведомления Windows выключены — NoToastApplicationNotification: нет вместо 1
+✗ Автозапуск с флешек и дисков выключен — NoDriveTypeAutoRun: нет вместо 255; NoAutoplayfornonVolume: нет вместо 1
+✗ Удалённый рабочий стол Windows (RDP) и удалённый помощник выключены — fDenyTSConnections: 0 вместо 1; fAllowToGetHelp: нет вместо 0
+✗ Защитник Windows включён: политики, которые его отключают, убираются — DisableAntiSpyware: нет вместо 0; DisableRealtimeMonitoring: нет вместо 0
+✗ Запрет USB-накопителей (флешек); мыши, клавиатуры и зарядка телефонов работают — Start: 3 вместо 4
+✗ Залипание клавиш, фильтрация ввода и озвучка переключателей: окна-предложения выключены — Flags: 510 вместо 506; Flags: 62 вместо 58; Flags: 126 вместо 122
+✗ Ускорение указателя мыши («повышенная точность») выключено — MouseSpeed: 1 вместо 0; MouseThreshold1: нет вместо 0; MouseThreshold2: нет вместо 0
+✗ Игровой режим Windows включён, запись игры (DVR) выключена — AutoGameModeEnabled: нет вместо 1; AllowAutoGameMode: нет вместо 1; GameDVR_Enabled: нет вместо 0; AppCaptureEnabled: нет вместо 0
+✗ Уведомления, «рекомендуемые» приложения и подсказки Windows выключены — ToastEnabled: нет вместо 0; SystemPaneSuggestionsEnabled: 1 вместо 0; SilentInstalledAppsEnabled: 1 вместо 0; PreInstalledAppsEnabled: 1 вместо 0; OemPreInstalledAppsEnabled: 1 вместо 0; SoftLandingEnabled: 1 вместо 0; RotatingLockScreenEnabled: 1 вместо 0; SubscribedContent-338388Enabled: нет вместо 0; SubscribedContent-338389Enabled: нет вместо 0; SubscribedContent-353694Enabled: нет вместо 0; SubscribedContent-353696Enabled: нет вместо 0
+код завершения: 1

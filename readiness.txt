@@ -1,0 +1,11 @@
+﻿Готовность компьютера к залу (runnervm8z2it):
+✓ Версия Windows: Windows Server 2025 Datacenter 24H2 (сборка 26100)
+! Выпуск: ServerDatacenter
+✓ Разрядность: 64-бит
+✓ Режим загрузки BIOS: UEFI
+✗ Безопасная загрузка (Secure Boot): выключена
+    что сделать: Включить в BIOS (раздел Boot / Secure Boot): Valorant, Battlefield 6 и другие античиты без неё не запускаются
+✗ TPM 2.0: модуля нет или он выключен
+    что сделать: Включить в BIOS: у Intel он называется PTT, у AMD — fTPM (раздел Security / Advanced)
+✓ Лицензия Windows: активирована
+код завершения: 6
