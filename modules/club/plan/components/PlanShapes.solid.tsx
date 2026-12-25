@@ -3,7 +3,7 @@ import type { PlanFloor, PlanItem, PlanRect, PlanRoom } from '../plan.types';
 import { fitFont, type MapStatus } from './plan.shapes';
 
 /**
- * Детали плана зала в метрах (как PlanShapes.tsx): 1 единица SVG = 1 м, сетка — по метру.
+ * Детали плана зала в метрах: 1 единица SVG = 1 м, сетка — по метру.
  * Одни и те же фигуры рисуют живую карту и редактор.
  */
 

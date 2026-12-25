@@ -18,7 +18,7 @@ import { ReviewBadge } from './Approvals.solid';
 import { TrustBadge } from './TrustBadge.solid';
 import { businessSettings } from '../../settings/settings.data';
 
-/** Окна по долгам клиента (как DebtSheets.tsx): записать долг, принять оплату, журнал (история), исправление записи */
+/** Окна по долгам клиента: записать долг, принять оплату, журнал (история), исправление записи */
 
 export function NewDebtSheet(props: { initial?: CustomerValue; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();

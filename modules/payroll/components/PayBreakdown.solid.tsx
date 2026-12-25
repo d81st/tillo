@@ -5,7 +5,7 @@ import { cn } from '@/lib/utils';
 import type { PayrollEntry, PayrollRow } from '../payroll.types';
 import { ENTRY_LABEL } from '../payroll.format';
 
-/** Из чего сложилась зарплата (как PayBreakdown.tsx): оклад, смены, процент, премии и штрафы — и что уже выдано */
+/** Из чего сложилась зарплата: оклад, смены, процент, премии и штрафы — и что уже выдано */
 export function PayBreakdown(props: { r: PayrollRow }) {
   const r = () => props.r;
   return (
@@ -46,7 +46,7 @@ export function PayBreakdown(props: { r: PayrollRow }) {
   );
 }
 
-/** История записей месяца (как EntryList в PayBreakdown.tsx): отменённые — зачёркнуты */
+/** История записей месяца: отменённые — зачёркнуты */
 export function EntryList(props: { entries: PayrollEntry[]; onVoid?: (e: PayrollEntry) => void }) {
   return (
     <Show when={props.entries.length} fallback={<div class="text-[13px] text-muted-foreground">Записей за месяц нет</div>}>

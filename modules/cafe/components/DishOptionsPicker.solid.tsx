@@ -8,7 +8,7 @@ import { Field, NumberStepper, Sheet, SheetActions } from '@/solid/shared/ui';
 const sign = (n: number) => (n > 0 ? `+${formatUZS(n)}` : n < 0 ? `−${formatUZS(-n)}` : '');
 
 /**
- * Выбор вариантов при заказе (как DishOptionsPicker в DishOptions.tsx): группы «один из» — обязательно (размер, мясо),
+ * Выбор вариантов при заказе: группы «один из» — обязательно (размер, мясо),
  * добавки — по желанию; количество и комментарий для кухни.
  */
 export default function DishOptionsPicker(props: { product: Product; onClose: () => void; onAdd: (v: { options: number[]; qty: number; note: string }) => Promise<boolean> }) {

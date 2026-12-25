@@ -30,7 +30,7 @@ function PermHint(props: { it: PermItem }) {
   );
 }
 
-/** Новый сотрудник или его роль и права (как StaffSheet в старой staff.page.tsx) */
+/** Новый сотрудник или его роль и права */
 export function StaffSheet(props: { u: StaffUser | null; presets: Presets; onClose: () => void; onDone: () => void }) {
   const { user: me, hasModule } = useAuth();
   const terms = () => termsFor((me()?.industry as Industry | undefined) ?? 'game_club');

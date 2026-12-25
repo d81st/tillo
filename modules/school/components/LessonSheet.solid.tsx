@@ -18,7 +18,7 @@ const TONE: Record<Mark, string> = {
 };
 
 /**
- * Отметка занятия (как LessonSheet.tsx): по умолчанию все «пришёл» — учитель меняет только отсутствующих.
+ * Отметка занятия: по умолчанию все «пришёл» — учитель меняет только отсутствующих.
  * Список учеников загружается один раз, без живых обновлений: чужая перемена не сотрёт отметки, которые сейчас ставят.
  */
 export default function LessonSheet(props: { groupId: number; date: string; canUnmark?: boolean; onClose: () => void; onDone: () => void }) {

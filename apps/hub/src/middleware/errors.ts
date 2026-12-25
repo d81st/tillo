@@ -22,7 +22,7 @@ export function parseId(v: unknown): number {
   return id;
 }
 
-/** Ответ на ошибку: общий для родных маршрутов (http/native.ts) и остальных запросов (http/fallback.ts) — одинаковые коды и тексты */
+/** Ответ на ошибку: общий для API (http/native.ts, rpc.ts) и остальных запросов (http/fallback.ts) — одинаковые коды и тексты */
 export interface ErrorContext {
   method: string;
   /** Путь без строки запроса: в ней могут быть телефоны и имена */

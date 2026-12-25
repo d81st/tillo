@@ -3,11 +3,9 @@ import fresh from 'fresh';
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify';
 import { apiHeaders, sharedMiddleware } from './shared.js';
 import { withBusinessContext } from '../db/pool.js';
-import { authenticate, can, type AuthUser } from '../middleware/auth.js';
+import { authenticate, type AuthUser } from '../middleware/auth.js';
 import { errorResponse, HttpError } from '../middleware/errors.js';
 import { claimRequest, finishClaim, releaseClaim } from '../middleware/idempotency.js';
-import { MODULE_LABELS, type ModuleKey } from '../core/lib/modules.js';
-import type { Permission } from '../core/lib/permissions.js';
 import { RateLimited, type RateLimiter } from './rate-limit.js';
 import { withClaim } from '../core/lib/claim.js';
 import { collectChanges, countWrite, publishChanges } from '../core/live/index.js';
@@ -15,13 +13,13 @@ import type { AnyRouter } from '@tillo/rpc/server';
 import { mountServerFns } from './rpc.js';
 
 /**
- * Родные маршруты Fastify (docs/STACK_REVIEW.md, раздел 7). Все модули сайта — здесь (Express убран 12.12);
- * модуль подключается строкой в NATIVE_ROUTES (server.ts). Ответы те же, что были у Express:
- * - заголовки защиты, сжатие, CORS и «не хранить» — общие функции из http/shared.ts;
- * - тело JSON — как express.json: до 200 КБ, только объект или массив, пустое тело — {}, тело другого типа не читается;
- * - ошибки — та же errorResponse (коды и тексты), ETag и 304 — как у Express;
- * - вход, модуль и права — та же authenticate и can(); вход нужен по умолчанию, открытый адрес — только явно (open);
- * - запрос идёт в контексте бизнеса сотрудника (RLS), ключ повтора — тот же, что у asyncHandler.
+ * Адреса API, которые не стали серверными функциями: протоколы касс и устройств, уведомления Telegram, Click и Payme, картинки, живой канал.
+ * Всё остальное — функции (http/rpc.ts): права и модули проверяются там. Адрес подключается строкой в NATIVE_ROUTES (server.ts). Общее для всех:
+ * - заголовки защиты, сжатие, CORS и «не хранить» (http/shared.ts);
+ * - тело — JSON до 200 КБ, только объект или массив; пустое — {}; тело другого типа не читается;
+ * - ошибки — errorResponse; ETag у каждого ответа, а опрос без изменений получает пустой 304;
+ * - вход нужен по умолчанию, открытый адрес — только явно (open);
+ * - запрос идёт в контексте бизнеса сотрудника (RLS); повтор с тем же ключом отдаёт запомненный ответ.
  */
 
 declare module 'fastify' {
@@ -34,21 +32,10 @@ declare module 'fastify' {
 }
 
 export interface RouteOptions {
-  /** Нужно одно из прав (как requirePerm) */
-  perms?: Permission[];
-  /** Модуль бизнеса должен быть включён (как requireModule); несколько — все, проверяются по порядку */
-  module?: ModuleKey | ModuleKey[];
-  /** Своя проверка сотрудника после прав (например, «только владелец»): бросает HttpError */
-  guard?: (user: AuthUser) => void;
-  /** Своя проверка сотрудника до прав (как middleware перед requirePerm у Express, например «владелец не ведёт игры») */
-  preGuard?: (user: AuthUser) => void;
-  /** Ограничение частоты (http/rate-limit.ts): у открытого адреса — первым, у адреса со входом — после входа, модуля, прав и guard (как в Express) */
+  /** Ограничение частоты (http/rate-limit.ts): у открытого адреса — первым, у адреса со входом — после входа */
   rateLimit?: RateLimiter;
-  /**
-   * Тело не JSON, а байты (как express.raw): тип ('*' — любой, кроме JSON) и предел в байтах. Тело другого типа — пустой объект.
-   * Вход и права у такого адреса проверяются до чтения тела (как authRequired перед express.raw): без входа файл не принимается.
-   */
-  raw?: { type: string; limit: number; parse?: (bytes: Buffer, contentType: string) => unknown };
+  /** Тело не JSON (форма Click): тип, предел в байтах и свой разбор */
+  raw?: { type: string; limit: number; parse: (bytes: Buffer, contentType: string) => unknown };
   /** Адрес без входа — только осознанно (проверка безопасности в api.test.ts сверяет список открытых) */
   open?: boolean;
 }
@@ -56,20 +43,18 @@ export interface RouteOptions {
 /** Обработчик возвращает тело ответа (JSON). Свой ответ (файл) — через reply, тогда вернуть reply */
 export type Handler = (req: FastifyRequest, reply: FastifyReply) => Promise<unknown>;
 
-type Method = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
+type Method = 'GET' | 'POST' | 'PUT';
 
 export interface NativeRouter {
   get(path: string, opts: RouteOptions, handler: Handler): void;
   post(path: string, opts: RouteOptions, handler: Handler): void;
   put(path: string, opts: RouteOptions, handler: Handler): void;
-  patch(path: string, opts: RouteOptions, handler: Handler): void;
-  delete(path: string, opts: RouteOptions, handler: Handler): void;
 }
 
-/** Маршруты модуля: `export const auditRoutes: NativeRoutes = (r) => { r.get('/', { perms: [...] }, async (req) => …) }` */
+/** Адреса модуля: `export const healthRoutes: NativeRoutes = (r) => { r.get('/', { open: true }, async () => …) }` */
 export type NativeRoutes = (r: NativeRouter) => void;
 
-/** Модули на родных маршрутах: [префикс адреса, маршруты] */
+/** [префикс адреса, адреса модуля] */
 export type NativeMounts = ReadonlyArray<readonly [prefix: string, routes: NativeRoutes]>;
 
 function router(add: (method: Method, path: string, opts: RouteOptions, handler: Handler) => void): NativeRouter {
@@ -77,32 +62,25 @@ function router(add: (method: Method, path: string, opts: RouteOptions, handler:
     get: (p, o, h) => add('GET', p, o, h),
     post: (p, o, h) => add('POST', p, o, h),
     put: (p, o, h) => add('PUT', p, o, h),
-    patch: (p, o, h) => add('PATCH', p, o, h),
-    delete: (p, o, h) => add('DELETE', p, o, h),
   };
 }
 
-/** Общие настройки для части маршрутов (модуль отрасли у всех адресов раздела): свои настройки адреса — поверх */
+/** Общие настройки всех адресов раздела; свои настройки адреса — поверх */
 export function withDefaults(r: NativeRouter, base: RouteOptions): NativeRouter {
-  return router((method, path, opts, handler) => {
-    const m = method.toLowerCase() as 'get' | 'post' | 'put' | 'patch' | 'delete';
-    r[m](path, { ...base, ...opts }, handler);
-  });
+  return router((method, path, opts, handler) => r[method.toLowerCase() as 'get' | 'post' | 'put'](path, { ...base, ...opts }, handler));
 }
 
-/** Все родные адреса с правами — для проверок безопасности (api.test.ts обходит их все) */
-export function listNativeRoutes(mounts: NativeMounts): Array<{ method: string; path: string; perms: string[] | null; open: boolean }> {
-  const out: Array<{ method: string; path: string; perms: string[] | null; open: boolean }> = [];
-  for (const [prefix, routes] of mounts) {
-    routes(router((method, path, opts) => out.push({ method, path: prefix + path, perms: opts.perms ?? null, open: !!opts.open })));
-  }
+/** Все адреса — для проверок безопасности (api.test.ts обходит их все) */
+export function listNativeRoutes(mounts: NativeMounts): Array<{ method: string; path: string; open: boolean }> {
+  const out: Array<{ method: string; path: string; open: boolean }> = [];
+  for (const [prefix, routes] of mounts) routes(router((method, path, opts) => out.push({ method, path: prefix + path, open: !!opts.open })));
   return out;
 }
 
 const JSON_TYPE = 'application/json; charset=utf-8';
 const READ = new Set(['GET', 'HEAD']);
 
-/** Ответ JSON как у res.json: строка, null и число — тоже JSON, а не текст */
+/** Ответ — всегда JSON: строка, null и число тоже */
 function sendJson(reply: FastifyReply, body: unknown): FastifyReply {
   return reply.type(JSON_TYPE).send(body === undefined ? undefined : JSON.stringify(body));
 }
@@ -114,7 +92,7 @@ function parseError(): Error {
 /** Плагин Fastify: общий порядок обработки, маршруты модулей и серверные функции (http/rpc.ts) */
 export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } = {}) {
   return async (api: FastifyInstance) => {
-    // Те же заголовки защиты, сжатие и CORS, что у Express; затем «не хранить» и время сервера
+    // Заголовки защиты, сжатие и CORS; затем «не хранить» и время сервера
     const chain = [...sharedMiddleware, apiHeaders];
     api.addHook('onRequest', (request, reply, done) => {
       let i = 0;
@@ -127,7 +105,7 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
       next();
     });
 
-    // Тело — как express.json({ limit: '200kb' }): строгий JSON, пустое тело — {}, тело другого типа не читается
+    // Тело — только объект или массив JSON; пустое — {}
     api.removeAllContentTypeParsers();
     api.addContentTypeParser('application/json', { parseAs: 'string', bodyLimit: 200 * 1024 }, (_req, body, done) => {
       const text = body as string;
@@ -146,8 +124,7 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
       payload.once('error', (e) => done(e, undefined));
     });
 
-    // ETag и 304 — как у Express: метка у каждого ответа с телом, а опрос без изменений (GET, 2xx) получает пустой 304.
-    // Читающая серверная функция (POST с пометкой X-Tillo-Read, http/rpc.ts) — так же: экран опрашивает и её
+    // Метка (ETag) у каждого ответа с телом; опрос без изменений (GET, 2xx) получает пустой 304. Читающая серверная функция (POST с пометкой X-Tillo-Read, http/rpc.ts) — так же: экран опрашивает и её
     api.addHook('onSend', async (request, reply, payload) => {
       if (reply.hasHeader('etag') || (typeof payload !== 'string' && !Buffer.isBuffer(payload))) return payload;
       const tag = etag(payload, { weak: true });
@@ -157,7 +134,7 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
       if (!read || !((s >= 200 && s < 300) || s === 304) || !fresh(request.headers, { etag: tag })) return payload;
       reply.code(304);
       reply.removeHeader('content-type');
-      // null — Fastify не ставит Content-Length, как и Express у 304
+      // null — без Content-Length: у 304 тела нет
       return null;
     });
 
@@ -190,30 +167,16 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
             router((method, path, opts, handler) => {
               const raw = opts.raw;
               if (!raw) return void scope.route({ method, url: path, handler: wrap(opts, handler, topic) });
-              // Свой разбор тела — только у этого адреса; вход и права — до чтения тела
+              // Свой разбор тела — только у этого адреса
               void scope.register(async (own) => {
-                if (raw.type === '*') own.removeContentTypeParser('*');
                 own.addContentTypeParser(raw.type, { parseAs: 'buffer', bodyLimit: raw.limit }, (req, body, done) => {
-                  if (!raw.parse) return done(null, body);
                   try {
                     done(null, raw.parse(body as Buffer, req.headers['content-type'] ?? ''));
                   } catch (e) {
                     done(e as Error, undefined);
                   }
                 });
-                own.route({
-                  method,
-                  url: path,
-                  preParsing: async (request, reply, payload) => {
-                    // Тело JSON у Express читалось до входа (express.json — общий): тогда порядок прежний, проверка — в обработчике
-                    if (!JSON_BODY.test(request.headers['content-type'] ?? '')) {
-                      await check(opts, request, reply);
-                      (request as unknown as Record<symbol, boolean>)[CHECKED] = true;
-                    }
-                    return payload;
-                  },
-                  handler: wrap(opts, handler, topic),
-                });
+                own.route({ method, url: path, handler: wrap(opts, handler, topic) });
               });
             }),
           );
@@ -226,31 +189,15 @@ export function nativeApi(mounts: NativeMounts, opts: { serverFns?: AnyRouter } 
   };
 }
 
-/** Вход, модуль, права и лимит — в том же порядке, что authRequired → requireModule → requirePerm → rateLimit у Express */
-async function check(opts: RouteOptions, request: FastifyRequest, reply: FastifyReply) {
-  // Как у Express: у адреса без входа лимит — первым, у адреса со входом — после входа и прав (запрос без входа не считается)
-  if (opts.rateLimit && opts.open) await opts.rateLimit(request, reply);
-  if (opts.open) return;
-  const user = await authenticate(request.headers.authorization, request.method, request.url.split('?')[0]);
-  request.user = user;
-  // Для строки журнала (server.ts): там виден только исходный запрос Node.js
-  (request.raw as { user?: AuthUser }).user = user;
-  for (const m of opts.module === undefined ? [] : ([] as ModuleKey[]).concat(opts.module)) {
-    if (!user.modules.includes(m)) throw new HttpError(403, `Модуль «${MODULE_LABELS[m]}» выключен в настройках клуба`, 'MODULE_OFF');
-  }
-  opts.preGuard?.(user);
-  if (opts.perms && !opts.perms.some((p) => can(user, p))) throw new HttpError(403, 'Недостаточно прав для этого действия', 'FORBIDDEN');
-  opts.guard?.(user);
-  if (opts.rateLimit) await opts.rateLimit(request, reply);
-}
-
-/** Проверки (если ещё не пройдены до чтения тела), затем контекст бизнеса и ключ повтора — как asyncHandler */
-const CHECKED = Symbol('checked');
-const JSON_BODY = /^\s*application\/json\s*(;|$)/i;
-
+/** Вход (если адрес не открытый), лимит частоты, контекст бизнеса и ключ повтора — вокруг обработчика */
 function wrap(opts: RouteOptions, handler: Handler, topic: string) {
   return async (request: FastifyRequest, reply: FastifyReply) => {
-    if (!(request as unknown as Record<symbol, boolean>)[CHECKED]) await check(opts, request, reply);
+    if (!opts.open) {
+      request.user = await authenticate(request.headers.authorization, request.method, request.url.split('?')[0]);
+      // Для строки журнала (server.ts): там виден только исходный запрос Node.js
+      (request.raw as { user?: AuthUser }).user = request.user;
+    }
+    if (opts.rateLimit) await opts.rateLimit(request, reply);
     const user = request.user;
     const run = () => respond(request, reply, handler, topic);
     return user ? withBusinessContext(user.businessId, run, user.id) : run();
@@ -258,7 +205,7 @@ function wrap(opts: RouteOptions, handler: Handler, topic: string) {
 }
 
 async function respond(request: FastifyRequest, reply: FastifyReply, handler: Handler, topic: string): Promise<FastifyReply> {
-  // Как express.json: у запроса без тела (и у GET) тело — пустой объект, а не undefined
+  // У запроса без тела (и у GET) тело — пустой объект, а не undefined
   if (request.body === undefined || request.body === null) request.body = {};
   const claim = await claimRequest(request.raw, request.user, request.method, request.url, request.body);
   if (claim?.replay) {

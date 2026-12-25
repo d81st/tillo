@@ -7,7 +7,7 @@ import type { Report } from '../reports.types';
 import { DeltaPill } from './KpiCard.solid';
 import { pctChange } from './kpi.classes';
 
-/** Столбчатый график выручки по дням (SVG, без библиотек); подписи — числа месяца (как RevenueChart.tsx) */
+/** Столбчатый график выручки по дням (SVG, без библиотек); подписи — числа месяца */
 export function RevenueChart(props: { days: Array<{ day: string; totalRevenue: number }> }) {
   const max = () => Math.max(...props.days.map((d) => d.totalRevenue), 1);
   const barW = () => (props.days.length > 20 ? 16 : 26);
@@ -104,7 +104,7 @@ function labelOf(h: Hist): { short: string; long: string } {
 const unitWord = (days: number) => (days === 1 ? 'по дням' : days <= 7 ? 'по неделям' : 'по месяцам');
 
 /**
- * «Как идёт торговля» (как PeriodCompare.tsx): текущий период и несколько прошлых таких же — столбиками. Текущий ярче;
+ * «Как идёт торговля»: текущий период и несколько прошлых таких же — столбиками. Текущий ярче;
  * нажатие или наведение на столбик показывает его выручку и разницу с текущим. Столбики — по месту (Index): живое
  * обновление отчёта меняет высоту, а не пересоздаёт кнопки.
  */

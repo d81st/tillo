@@ -8,7 +8,7 @@ const HOURS = Array.from({ length: 24 }, (_, h) => String(h).padStart(2, '0'));
 const MINUTES = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
 
 /**
- * Выбор времени (как shared/TimePicker.tsx): всегда 24 часа — «22:30», какой бы язык ни стоял на телефоне.
+ * Выбор времени: всегда 24 часа — «22:30», какой бы язык ни стоял на телефоне.
  * Сначала час, потом минуты (шаг 5 мин) — окно закрывается само. Значение — строка «ЧЧ:ММ».
  */
 export default function TimePicker(props: { value: string; onChange: (v: string) => void; disabled?: boolean; ariaLabel?: string; placeholder?: string }) {

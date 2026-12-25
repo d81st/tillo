@@ -9,7 +9,7 @@ import type { OnlinePayment } from '../payments.types';
 import { rpc } from '@/shared/rpc';
 
 /**
- * Оплата по QR (как OnlinePayBox.tsx): кассир показывает гостю код на сумму счёта, гость платит в приложении банка,
+ * Оплата по QR: кассир показывает гостю код на сумму счёта, гость платит в приложении банка,
  * а окно само узнаёт, что деньги пришли (опрос раз в 2 секунды). После «Оплачено» кассир проводит расчёт как обычно.
  */
 export default function OnlinePayBox(props: { total: number; value: OnlinePayment | null; onChange: (v: OnlinePayment | null) => void }) {

@@ -4,7 +4,7 @@ import { periodNav, periodNavReset, periodNavText } from '../../../shared/ui/cla
 import { IconButton } from './button.solid';
 
 /**
- * «‹ период ›» (как shared/ui/period-nav.tsx): день или месяц стрелками. onReset — вернуться к текущему периоду:
+ * «‹ период ›»: день или месяц стрелками. onReset — вернуться к текущему периоду:
  * тогда надпись нажимается, если показан не текущий период.
  */
 export function PeriodNav(props: { label: JSX.Element; onPrev: () => void; onNext: () => void; unit?: 'day' | 'month'; nextDisabled?: boolean; onReset?: () => void; isCurrent?: boolean; class?: string }) {

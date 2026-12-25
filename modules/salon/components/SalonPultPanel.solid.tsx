@@ -8,7 +8,7 @@ import SalonToday from './SalonToday.solid';
 import { rpc } from '@/shared/rpc';
 
 /**
- * Пульт: записи и очередь салона на сегодня, мастера с часами работы (как SalonPultPanel.tsx). Запись из Telegram,
+ * Пульт: записи и очередь салона на сегодня, мастера с часами работы. Запись из Telegram,
  * «начал / закончил» мастера и оплата видны сразу (раньше — опрос раз в 20 секунд).
  */
 export default function SalonPultPanel(props: PultCtx) {

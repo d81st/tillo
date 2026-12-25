@@ -16,7 +16,7 @@ const digits = (set: (v: string) => void) => (e: InputEvent & { currentTarget: H
 };
 
 /**
- * Тарифы абонемента и продажа клиенту (как PassesSheet.tsx). Деньги сразу в кассу, визит списывается при оплате стрижки.
+ * Тарифы абонемента и продажа клиенту. Деньги сразу в кассу, визит списывается при оплате стрижки.
  * Тарифы живые (тема salon): добавленный на другом устройстве сразу можно продать.
  */
 export default function PassesSheet(props: { services: SalonService[]; onClose: () => void }) {

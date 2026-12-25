@@ -150,7 +150,7 @@ const READ_METHODS = ['GET', 'HEAD', 'OPTIONS'];
 
 /**
  * Сотрудник по заголовку Authorization: токен, свежие роль и права из базы, ограничения входа. Бросает HttpError.
- * Общая для маршрутов Express (authRequired) и родных маршрутов Fastify (http/native.ts).
+ * Общая для серверных функций (http/rpc.ts) и адресов (http/native.ts).
  */
 export async function authenticate(authorization: string | undefined, method: string, path: string): Promise<AuthUser> {
   const header = authorization ?? '';
@@ -203,7 +203,7 @@ export function assertSubscribed(user: AuthUser, method: string, path: string): 
   }
 }
 
-/** Только для администратора системы (guard родных маршрутов: платформа и её тарифы) */
+/** Только для администратора системы (guard функций платформы и её тарифов) */
 export function superadminOnly(user: AuthUser) {
   if (user.role !== 'superadmin') throw new HttpError(403, 'Только для администратора системы', 'FORBIDDEN');
 }

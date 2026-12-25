@@ -11,7 +11,7 @@ interface Settings {
   botUsername: string | null;
 }
 
-/** Сообщения родителям (как SettingsTab.tsx): напоминание об оплате раз в месяц, пропуски; как подключить бота */
+/** Сообщения родителям: напоминание об оплате раз в месяц, пропуски; как подключить бота */
 export default function SettingsTab() {
   const { run, pending } = useAction();
   const s = createLiveQuery({ fetch: () => rpc.school.settings.get() });

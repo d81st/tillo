@@ -5,7 +5,7 @@ import { HttpError } from '../../middleware/errors.js';
 import { pool } from '../../db/pool.js';
 import { numberingConfigSchema } from './numbering.schema.js';
 import { getSeries } from './numbering.series.js';
-import { nextNumber, numberInfo, numberingList, saveNumberingConfig } from './numbering.service.js';
+import { numberInfo, numberingList, saveNumberingConfig } from './numbering.service.js';
 
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Дата — ГГГГ-ММ-ДД');
 const series = z.string().min(1).max(40);
@@ -20,15 +20,11 @@ function visibleSeries(user: AuthUser, key: string) {
 const manage = fn.meta({ perms: ['settings.manage'] });
 
 /**
- * Нумерация документов (rpc.numbering.*): следующий номер ряда спрашивает тот, кто ведёт документы; шаблон меняет
- * владелец и администратор.
+ * Нумерация документов (rpc.numbering.*): занятые номера и следующий свободный видит тот, кто ведёт документы; шаблон
+ * меняет владелец и администратор.
  */
 export const numberingFns = {
   list: manage.route({ method: 'GET' }).handler(({ context }) => numberingList(context.user)),
-  next: fn
-    .route({ method: 'GET' })
-    .input(z.object({ series, date: day.optional() }))
-    .handler(({ input, context }) => nextNumber(pool, visibleSeries(context.user, input.series).key, input.date)),
   info: fn
     .route({ method: 'GET' })
     .input(z.object({ series, date: day.optional(), exclude: z.number().int().positive().optional() }))

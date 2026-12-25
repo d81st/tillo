@@ -37,7 +37,7 @@ function BreakdownTable(props: { title: string; rows: ShiftBreakdownRow[] }) {
   );
 }
 
-/** Отчёт смены клуба (как StationsShiftReport.tsx, только просмотр): сколько наиграно, по точкам и кто открывал время */
+/** Отчёт смены клуба: сколько наиграно, по точкам и кто открывал время */
 export default function StationsShiftReport(props: { s: ClubShift }) {
   const navigate = useNavigate();
   const t = useTerms();

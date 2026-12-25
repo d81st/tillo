@@ -10,7 +10,7 @@ import { rpc } from '../../../shared/rpc';
 const KIND: Record<string, string> = { earn: 'Начислено', redeem: 'Списано', adjust: 'Поправка' };
 
 /**
- * Баллы в карточке клиента (как CustomerPoints.tsx): баланс, история, ручная поправка. Живые (тема loyalty и оплаты):
+ * Баллы в карточке клиента: баланс, история, ручная поправка. Живые (тема loyalty и оплаты):
  * начисление за оплату на кассе видно в открытой карточке сразу.
  */
 export default function CustomerPoints(props: { customerId: number }) {

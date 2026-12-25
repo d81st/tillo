@@ -5,7 +5,7 @@ import { topLayer } from './layer';
 import { menuContent, menuItem, menuLabel, menuSeparator } from '@/components/ui/classes';
 
 /**
- * Выпадающее меню (как components/ui/dropdown-menu.tsx на Radix): стрелки, Enter, Esc, фокус возвращается на кнопку.
+ * Выпадающее меню: стрелки, Enter, Esc, фокус возвращается на кнопку.
  * Снизу, по правому краю кнопки, отступ 6 px, не ближе 12 px к краю экрана; переворачивается только по высоте
  * (сбоку окно сдвигается к краю экрана, как у Radix — см. popover.solid.tsx).
  */

@@ -62,7 +62,7 @@ const sorted = (items: Item[]) => [...items].sort((a, b) => a.order - b.order);
 const WIDE = new Set([10, 40, 50]);
 
 /**
- * Тело отчёта (как ReportBody.tsx). Набор карточек зависит от модулей и от того, есть ли у карточки данные; суммы внутри
+ * Тело отчёта. Набор карточек зависит от модулей и от того, есть ли у карточки данные; суммы внутри
  * читаются живыми — новый отчёт (живые данные) меняет цифры, а карточки и раскрытые строки остаются на месте.
  */
 export function ReportBody(props: { r: Report; m: ReportModules; query: string; prevWord: string }) {

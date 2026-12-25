@@ -1,7 +1,7 @@
 import { fn } from '@hub/kit';
 import { z } from 'zod';
 import { appNameSchema, creditLimitsSchema, pricesSchema, sessionsListSchema } from './pchall.schema.js';
-import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, renameApp, revokeApp } from './pchall.service.js';
+import { createApp, listPcGuests, listPcSessions, listPcTopups, newAppCode, pcHallOverview, revokeApp } from './pchall.service.js';
 import { getPrices, savePrices } from './pchall.prices.service.js';
 import { getCredit, saveCredit } from './pchall.credit.service.js';
 
@@ -45,7 +45,6 @@ export const pchallFns = {
     create: manage.input(appNameSchema).handler(({ input, context }) => createApp(input.name, context.user)),
     /** Новый код (переустановили кассу): прежний ключ перестаёт действовать */
     newCode: manage.input(appId).handler(({ input, context }) => newAppCode(input.id, context.user)),
-    rename: manage.input(appId.extend(appNameSchema.shape)).handler(({ input, context }) => renameApp(input.id, input.name, context.user)),
     revoke: manage.input(appId).handler(({ input, context }) => revokeApp(input.id, context.user)),
   },
 };

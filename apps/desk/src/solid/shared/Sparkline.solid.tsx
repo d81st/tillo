@@ -1,7 +1,7 @@
 import { Show } from 'solid-js';
 import { sparkDot, sparkFill, sparkGeometry, sparkLine, sparkSvg } from '../../shared/spark';
 
-/** Мини-график накопленной выручки (как Sparkline в parts.tsx) */
+/** Мини-график накопленной выручки */
 export function Sparkline(props: { values: number[] }) {
   const g = () => sparkGeometry(props.values);
   return (

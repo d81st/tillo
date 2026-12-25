@@ -24,7 +24,7 @@ function fromPercent(base: number, pct: number) {
 }
 
 /**
- * Оплата визита салона: услуги + товары − скидка → наличные / карта / долг / смешанно (как VisitPaymentSheet.tsx).
+ * Оплата визита салона: услуги + товары − скидка → наличные / карта / долг / смешанно.
  * Суммы — по визиту, открытому при нажатии «Оплата»: живые перемены не меняют счёт под рукой у кассира.
  */
 export default function VisitPaymentSheet(props: { visit: Visit; onClose: () => void; onDone: () => void }) {

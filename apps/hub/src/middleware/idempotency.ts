@@ -28,7 +28,7 @@ export interface RequestClaim {
 
 /**
  * Занять ключ повтора запроса. null — ключа нет (или чтение, или вход без бизнеса): запрос проводится как обычно.
- * Общая для маршрутов Express и родных маршрутов Fastify (http/native.ts).
+ * Общая для серверных функций (http/rpc.ts) и адресов (http/native.ts).
  */
 export async function claimRequest(req: IncomingMessage, user: AuthUser | undefined, method: string, url: string, body: unknown): Promise<RequestClaim | null> {
   const raw = req.headers[HEADER];

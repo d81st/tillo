@@ -39,7 +39,7 @@ export function sessionMeta(req: FastifyRequest): SessionMeta {
   return { ua: ua || null, ip: ip || null };
 }
 
-/** Строка Set-Cookie — та же, что у res.cookie Express 4 (пакет cookie 0.7): порядок полей и Expires вместе с Max-Age */
+/** Строка Set-Cookie: Expires вместе с Max-Age — для старых браузеров */
 export function setRefreshCookie(reply: FastifyReply, token: string | null) {
   const maxAgeMs = token ? config.refreshTtlDays * 86400 * 1000 : 0;
   const parts = [

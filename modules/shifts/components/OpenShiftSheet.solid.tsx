@@ -10,7 +10,7 @@ import { rpc } from '@/shared/rpc';
 /** Записка прошлой смены и чек-листы: сдали смену или поменяли чек-лист в настройках — видно сразу */
 export const HANDOVER_TOPICS = ['shifts', 'settings'];
 
-/** Открыть смену (как OpenShiftSheet.tsx): наличные на начало, записка прошлой смены, чек-лист открытия */
+/** Открыть смену: наличные на начало, записка прошлой смены, чек-лист открытия */
 export default function OpenShiftSheet(props: { onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const [cash, setCash] = createSignal<number | null>(null);

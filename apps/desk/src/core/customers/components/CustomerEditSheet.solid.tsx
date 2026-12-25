@@ -14,7 +14,7 @@ import { rpc } from '@/shared/rpc';
 
 
 /**
- * Новый клиент или изменение данных (как CustomerEditSheet.tsx): имя, телефон, доверие и лимит, поручитель, скидка,
+ * Новый клиент или изменение данных: имя, телефон, доверие и лимит, поручитель, скидка,
  * заметка. Поля заполняются один раз — живые перемены не стирают то, что сейчас вводят.
  */
 export default function CustomerEditSheet(props: { customer: Customer | null; onClose: () => void; onDone: () => void }) {

@@ -1,6 +1,6 @@
 import { LOGO_COLORS, LOGO_PATHS } from '../../shared/logo.paths';
 
-/** Знак Tillo (как shared/Logo.tsx) */
+/** Знак Tillo */
 export default function Logo(props: { size?: number }) {
   return (
     <svg width={props.size ?? 36} height={props.size ?? 36} viewBox="0 0 512 512" aria-hidden="true" class="shrink-0">

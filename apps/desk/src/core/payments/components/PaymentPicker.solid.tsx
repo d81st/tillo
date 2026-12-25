@@ -9,7 +9,7 @@ import { OFF, loadOnlineConfig } from '../payments.config';
 import OnlinePayBox from './OnlinePayBox.solid';
 
 /**
- * Выбор оплаты (как PaymentPicker.tsx): наличные (со сдачей), карта, QR, в долг, смешанно. Логика выбора и расчёт
+ * Выбор оплаты: наличные (со сдачей), карта, QR, в долг, смешанно. Логика выбора и расчёт
  * для сервера — payments.choice.ts.
  */
 export default function PaymentPicker(props: {

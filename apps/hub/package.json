@@ -18,12 +18,10 @@
   "dependencies": {
     "@tillo/rpc": "0.1.0",
     "bcryptjs": "^2.4.3",
-    "body-parser": "1.20.9",
     "compression": "^1.8.2",
     "cors": "^2.8.5",
     "docxtemplater": "~3.68.7",
     "docxtemplater-image-module-free": "^1.1.1",
-    "dotenv": "^16.4.5",
     "etag": "^1.8.1",
     "fastify": "~5.12.9",
     "fresh": "^0.5.2",
@@ -32,9 +30,7 @@
     "jsonwebtoken": "^9.0.2",
     "pg": "~8.23.0",
     "pizzip": "~3.2.0",
-    "qs": "6.16.2",
     "send": "^0.19.2",
-    "serve-static": "^1.16.3",
     "ws": "^8.23.4",
     "zod": "^4.6.7"
   },
@@ -42,17 +38,14 @@
     "@eslint/js": "^10.0.1",
     "@tillo/contract": "*",
     "@types/bcryptjs": "^2.4.6",
-    "@types/body-parser": "^1.19.6",
     "@types/compression": "^1.8.1",
     "@types/cors": "^2.8.17",
     "@types/etag": "^1.8.4",
     "@types/fresh": "^0.5.3",
     "@types/jsonwebtoken": "^9.0.6",
-    "@types/node": "^20.14.0",
+    "@types/node": "^22.0.0",
     "@types/pg": "^8.11.6",
-    "@types/qs": "^6.15.1",
     "@types/send": "^0.17.6",
-    "@types/serve-static": "^1.15.10",
     "@types/ws": "^8.18.2",
     "esbuild": "^0.28.2",
     "eslint": "^10.17.0",
@@ -61,10 +54,7 @@
     "typescript": "^5.5.3",
     "typescript-eslint": "^8.76.0"
   },
-  "overrides": {
-    "body-parser": "1.20.9",
-    "proxy-addr": "2.0.8",
-    "qs": "6.16.2",
-    "xmldom": "npm:@xmldom/xmldom@0.9.12"
+  "engines": {
+    "node": ">=22.8"
   }
 }

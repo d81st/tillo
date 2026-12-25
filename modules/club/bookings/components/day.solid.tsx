@@ -52,7 +52,7 @@ function hm(t: string): number {
 }
 
 /**
- * Полоса дня точки (как DayBar в day.tsx): часы работы клуба слева направо, брони — блоками. Шкала общая для всех точек
+ * Полоса дня точки: часы работы клуба слева направо, брони — блоками. Шкала общая для всех точек
  * дня. now — текущее время: отметка «сейчас» сдвигается сама.
  */
 export function DayBar(props: { day: BookingDay; rows: Booking[]; now: number; onPick?: (b: Booking) => void; axis?: boolean }) {

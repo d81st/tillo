@@ -77,7 +77,7 @@ function SellSheet(props: { onClose: () => void; onDone: () => void }) {
 }
 
 /**
- * Абонементы на кассе (как MembershipsSheet.tsx): кто сколько часов купил и сколько осталось, продажа и отмена с возвратом.
+ * Абонементы на кассе: кто сколько часов купил и сколько осталось, продажа и отмена с возвратом.
  * Живые данные (темы memberships, sessions): абонемент, проданный на другой кассе, и списанные при оплате часы — сразу.
  */
 export default function MembershipsSheet(props: { onClose: () => void }) {

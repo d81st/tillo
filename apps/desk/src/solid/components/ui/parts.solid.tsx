@@ -63,7 +63,7 @@ export function TableCaption(props: JSX.HTMLAttributes<HTMLTableCaptionElement>)
   return <caption class={cn(c.tableCaption, local.class)} {...rest} />;
 }
 
-/** Переключатель (как components/ui/switch.tsx на Radix): кнопка role=switch, состояние в aria-checked и data-state */
+/** Переключатель: кнопка role=switch, состояние в aria-checked и data-state */
 export function Switch(props: { checked: boolean; onCheckedChange: (v: boolean) => void; disabled?: boolean; class?: string; id?: string; 'aria-label'?: string }) {
   const state = () => (props.checked ? 'checked' : 'unchecked');
   return (
@@ -85,7 +85,7 @@ export function Switch(props: { checked: boolean; onCheckedChange: (v: boolean) 
   );
 }
 
-/** Обычный <select> в нашем оформлении (как components/ui/native-select.tsx); внутри Field берёт номер подписи */
+/** Обычный <select> в нашем оформлении; внутри Field берёт номер подписи */
 export function NativeSelect(props: JSX.SelectHTMLAttributes<HTMLSelectElement>) {
   const [local, rest] = splitProps(props, ['class', 'id', 'children', 'value']);
   const id = local.id ?? claimFieldId();
@@ -112,7 +112,7 @@ export function NativeSelect(props: JSX.SelectHTMLAttributes<HTMLSelectElement>)
   return view;
 }
 
-/** Кружок с буквами имени (как components/ui/avatar.tsx) */
+/** Кружок с буквами имени */
 export function Avatar(props: JSX.HTMLAttributes<HTMLSpanElement> & VariantProps<typeof c.avatarVariants>) {
   const [local, rest] = splitProps(props, ['class', 'tone', 'size']);
   return <span data-slot="avatar" class={cn(c.avatarVariants({ tone: local.tone, size: local.size }), local.class)} {...rest} />;
@@ -123,14 +123,14 @@ export function AvatarFallback(props: JSX.HTMLAttributes<HTMLSpanElement>) {
   return <span data-slot="avatar-fallback" class={cn(c.avatarFallback, local.class)} {...rest} />;
 }
 
-/** Многострочное поле (как components/ui/textarea.tsx); внутри Field берёт номер подписи */
+/** Многострочное поле; внутри Field берёт номер подписи */
 export function Textarea(props: JSX.TextareaHTMLAttributes<HTMLTextAreaElement>) {
   const [local, rest] = splitProps(props, ['class', 'id']);
   const id = local.id ?? claimFieldId();
   return <textarea id={id} data-slot="textarea" class={cn(c.inputBase, c.textarea, local.class)} {...rest} />;
 }
 
-/** Полоса заполнения 0–100 (как components/ui/progress.tsx): роль progressbar; indicatorClass — цвет полосы */
+/** Полоса заполнения 0–100: роль progressbar; indicatorClass — цвет полосы */
 export function Progress(props: { value: number; class?: string; indicatorClass?: string }) {
   const v = () => Math.max(0, Math.min(100, props.value));
   return (

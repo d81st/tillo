@@ -12,7 +12,7 @@ import { emptyCustomer, type CustomerValue } from '../customers.value';
 import { rpc } from '@/shared/rpc';
 
 /**
- * Клиент (как CustomerPicker.tsx): поиск по имени/телефону в справочнике — чтобы долги и история привязывались,
+ * Клиент: поиск по имени/телефону в справочнике — чтобы долги и история привязывались,
  * либо новый — имя + телефон с маской.
  */
 export default function CustomerPicker(props: {

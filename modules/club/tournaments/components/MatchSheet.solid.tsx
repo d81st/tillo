@@ -10,7 +10,7 @@ import type { Match, TournamentDetail } from '../tournaments.types';
 import { rpc } from '@/shared/rpc';
 import { stationsList } from '../../stations/stations.data';
 
-/** Матч (как MatchSheet.tsx): счёт, кто прошёл (при ничьей), MVP; когда и на каких точках играют */
+/** Матч: счёт, кто прошёл (при ничьей), MVP; когда и на каких точках играют */
 export default function MatchSheet(props: { t: TournamentDetail; match: Match; onClose: () => void; onDone: (t: TournamentDetail) => void }) {
   const { run, pending } = useAction();
   const confirm = useConfirm();

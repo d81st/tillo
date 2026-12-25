@@ -83,7 +83,7 @@ function Row(props: { view: TemplateView; onChange: (v: TemplateView) => void })
 }
 
 /**
- * Шаблоны документов (как DocumentTemplatesCard.tsx): свой бланк в Word вместо стандартного. Нет видов документов у модулей —
+ * Шаблоны документов: свой бланк в Word вместо стандартного. Нет видов документов у модулей —
  * карточки нет. Живые данные (тема documents): шаблон, загруженный в другом окне, появится сам.
  */
 export default function DocumentTemplatesCard() {

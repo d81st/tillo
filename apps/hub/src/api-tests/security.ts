@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import type { FnMeta } from '../http/rpc.js';
 import { base, pool, appPool, owner, admin, rpc, asApi, rpcFails, authFn, setModules, test, type RpcFailure } from './kit.js';
 
 /** Безопасность и живые данные (последними: проверяют данные всех тестов выше) */
@@ -62,11 +63,11 @@ export default function securityTests() {
     );
     assert.deepEqual(fns.rows, []);
   });
-  test(920, 'родные маршруты Fastify отвечают как Express: заголовки, ETag и 304, ошибки тела, вход и права', async () => {
+  test(920, 'ответы API: заголовки, ETag и 304, ошибки тела, вход и права', async () => {
     const { NATIVE_ROUTES } = await import('../server.js');
     // Адресами остались только протоколы устройств и чужих серверов; общие заголовки, ETag и 304 — у всех ответов,
     // проверяем на читающей функции (её экран опрашивает так же, как раньше адреса)
-    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/devices'), 'подключение кассы — на родных маршрутах');
+    assert.ok(NATIVE_ROUTES.some(([p]) => p === '/api/devices'), 'подключение кассы — адресом');
     const list = (extra: Record<string, string> = {}, auth = true) =>
       fetch(`${base}/rpc/products/list`, { method: 'POST', headers: { ...(auth ? headers : {}), 'Content-Type': 'application/json', ...extra }, body: '{"json":{}}' });
     const headers = { Authorization: `Bearer ${owner}` };
@@ -81,7 +82,7 @@ export default function securityTests() {
     const r2 = await list({ 'If-None-Match': tag, 'Cache-Control': 'max-age=0' });
     assert.equal(r2.status, 304);
     assert.equal(await r2.text(), '');
-    // Тело — как express.json: битый JSON и не объект — 400, слишком большое — 413, пустое — пустой объект
+    // Тело: битый JSON и не объект — 400, слишком большое — 413, пустое — пустой объект
     // (на адресе, который остаётся адресом: подключение кассы по коду)
     const put = (body: string, type = 'application/json') =>
       fetch(base + '/devices/pair', { method: 'POST', headers: { ...headers, 'Content-Type': type }, body }).then(async (r) => ({ status: r.status, data: await r.json() }));
@@ -260,14 +261,9 @@ export default function securityTests() {
     assert.deepEqual(throttled, [], 'проверку не должен был остановить ограничитель запросов');
     assert.deepEqual([...new Set(leaks)], [], `чужой бизнес получил те же данные:\n${[...new Set(leaks)].join('\n')}`);
   });
-  test(960, 'безопасность: матрица прав — роль без нужного права получает 403 на каждом адресе, а адреса без проверки права — в списке допустимых', async () => {
+  test(960, 'безопасность: матрица прав — роль без нужного права получает 403 на каждой функции, а функции без проверки права — в списке допустимых', async () => {
     const { ROLE_PRESETS } = await import('../core/lib/permissions.js');
     const { MODULES } = await import('../catalog/directions.js');
-    const routes: Array<{ method: string; path: string; perms: string[] | null }> = [];
-    const native = (await import('../http/native.js')).listNativeRoutes((await import('../server.js')).NATIVE_ROUTES);
-    for (const r of native) routes.push({ method: r.method, path: r.path, perms: r.perms });
-    const api = routes.filter((r) => r.path.startsWith('/api/'));
-
     // Все модули включены — иначе проверка права упрётся в «модуль выключен» раньше времени
     const oldModules = (await pool.query(`SELECT modules FROM business_settings WHERE business_id = 1`)).rows[0].modules as string[];
     await setModules([...MODULES]);
@@ -283,38 +279,32 @@ export default function securityTests() {
         tokens[role] = res.token;
         perms[role] = (await rpc(res.token).auth.me()).permissions;
       }
-      const port = new URL(base).port;
       const bad: string[] = [];
       let checked = 0;
-      for (const r of api.filter((x) => x.perms)) {
-        for (const [role, token] of Object.entries(tokens)) {
-          const has = r.perms!.some((p) => perms[role].includes(p));
-          if (has) continue;
-          const path = r.path.replace(/:[A-Za-z]+(\([^)]*\))?/g, '1');
-          const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: r.method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` }, body: r.method === 'GET' ? undefined : '{}' });
-          checked++;
-          if (res.status !== 403) bad.push(`${role}: ${r.method} ${r.path} → ${res.status} (нужно одно из: ${r.perms!.join(', ')})`);
-        }
-      }
-      // Те же проверки для серверных функций: права — в meta.perms; без права — 403 до проверки входа
+      // Права — в meta.perms: без права — 403 до проверки входных данных
       const { listProcedures } = await import('@tillo/rpc/server');
-      for (const f of listProcedures<{ perms?: string[]; open?: boolean }>((await import('../server-fns.js')).SERVER_FNS)) {
+      const fns = listProcedures<FnMeta>((await import('../server-fns.js')).SERVER_FNS);
+      const status = async (path: readonly string[], token: string) => {
+        let fnc: any = rpc(token);
+        for (const k of path) fnc = fnc[k];
+        return fnc({}).then(() => 200, (e: RpcFailure) => e.status) as Promise<number>;
+      };
+      for (const f of fns) {
         if (!f.meta.perms || f.meta.open) continue;
         for (const [role, token] of Object.entries(tokens)) {
           if (f.meta.perms.some((p) => perms[role].includes(p))) continue;
-          let fnc: any = rpc(token);
-          for (const k of f.path) fnc = fnc[k];
-          const status = await fnc({}).then(() => 200, (e: RpcFailure) => e.status);
+          const got = await status(f.path, token);
           checked++;
-          if (status !== 403) bad.push(`${role}: rpc.${f.path.join('.')} → ${status} (нужно одно из: ${f.meta.perms.join(', ')})`);
+          if (got !== 403) bad.push(`${role}: rpc.${f.path.join('.')} → ${got} (нужно одно из: ${f.meta.perms.join(', ')})`);
         }
       }
-      // Панель платформы — только суперадмину: даже владелец бизнеса получает 403 на каждом её адресе
-      for (const r of api.filter((x) => x.path.startsWith('/api/platform'))) {
-        const path = r.path.replace(/:[A-Za-z]+(\([^)]*\))?/g, '1');
-        const res = await fetch(`http://127.0.0.1:${port}${path}`, { method: r.method, headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${owner}` }, body: r.method === 'GET' ? undefined : '{}' });
+      // Панель платформы — только администратору системы: даже владелец бизнеса получает 403 на каждой её функции
+      const platform = fns.filter((f) => f.path[0] === 'platform');
+      assert.ok(platform.length > 15, `функций платформы: ${platform.length}`);
+      for (const f of platform) {
+        const got = await status(f.path, owner);
         checked++;
-        if (res.status !== 403) bad.push(`owner: ${r.method} ${r.path} → ${res.status} (только суперадмин)`);
+        if (got !== 403) bad.push(`owner: rpc.${f.path.join('.')} → ${got} (только администратор системы)`);
       }
       assert.ok(checked > 300, `проверок «роль × адрес»: ${checked}`);
       assert.deepEqual(bad, [], bad.join('\n'));
@@ -330,9 +320,15 @@ export default function securityTests() {
         if (!sees) assert.ok(cost(await rpc(tokens[role]).products.top({ limit: 24 })).every((c) => c === 0), `роль ${role}: в быстрых товарах себестоимость скрыта`);
       }
 
-      // Адреса, где вход есть, а права на действие не требуется: список — для разбора и осознанных исключений
-      const open = api.filter((r) => !r.perms && !/^\/api\/(public|signup|devices\/pair|club-app\/pair|telegram\/webhook|auth\/(login|logout))/.test(r.path) && !/^\/api\/health/.test(r.path));
-      console.log(`# адресов без проверки права (только вход): ${open.length}\n${open.map((r) => `# ${r.method} ${r.path}`).join('\n')}`);
+      // Хватает входа: свои данные, справочники раздела или права проверяются внутри (файлы — по правам их дела). Новая функция без права —
+      // только осознанно, сюда
+      const LOGIN_ONLY = `account.overview account.createBusiness auth.switch auth.me auth.changePassword brand.mine customers.list customers.adopt
+        files.status files.list files.upload files.reorder files.get files.setCaption files.remove loyalty.status loyalty.customer numbering.info payments.online.config
+        products.list products.top reports.activity reports.summary search.find settings.business settings.ratePlans.list settings.packages.list telegram.info
+        club.bookings.day club.bookings.upcoming club.bookings.month club.bookings.ofCustomer club.memberships.plans club.plan.get club.sessions.quote club.sessions.get
+        club.sessions.preview club.stations.list payroll.mine pult.announcements.list salon.services.list salon.masters.day salon.masters.schedules salon.visits.day
+        salon.visits.get salon.passes.plans salon.history.get salon.history.photo salon.earnings salon.settings.get shifts.handover shifts.current shifts.list shifts.get`.split(/\s+/);
+      assert.deepEqual(fns.filter((f) => !f.meta.perms && !f.meta.guard && !f.meta.open).map((f) => f.path.join('.')).sort(), LOGIN_ONLY.sort(), 'функции, где достаточно войти');
     } finally {
       await setModules(oldModules);
     }

@@ -5,7 +5,7 @@ import { radioCard, radioCardItem, radioDot, radioGroup } from '@/components/ui/
 const Ctx = createContext<{ value: () => string; select: (v: string) => void }>();
 
 /**
- * Выбор одного варианта карточками (как components/ui/radio-group.tsx на Radix): роли radiogroup/radio,
+ * Выбор одного варианта карточками: роли radiogroup/radio,
  * стрелки переносят фокус и сразу выбирают (по кругу), Tab попадает на выбранную карточку (или первую).
  */
 export function RadioGroup(props: { value: string; onValueChange: (v: string) => void; class?: string; children: JSX.Element }) {

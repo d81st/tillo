@@ -14,7 +14,7 @@ const digits = (set: (v: string) => void) => (e: InputEvent & { currentTarget: H
   set(v);
 };
 
-/** Группа (как GroupForm.tsx): курс, учитель, дни и время, кабинет, своя цена, оплата учителю */
+/** Группа: курс, учитель, дни и время, кабинет, своя цена, оплата учителю */
 export default function GroupForm(props: { group?: GroupView; courses: CourseView[]; onClose: () => void; onDone: () => void }) {
   const { run, pending } = useAction();
   const group = props.group;

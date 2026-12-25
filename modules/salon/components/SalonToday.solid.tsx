@@ -11,7 +11,7 @@ const hhmm = (t: number) => new Date(t).toLocaleTimeString('ru-RU', { hour: '2-d
 const stat = 'flex min-w-0 flex-col gap-0.5 rounded-md border border-border bg-surface-2 px-3 py-2 text-left hover:border-border-strong';
 
 /**
- * Пульт салона (как SalonToday.tsx): сколько записей впереди, кто в очереди, кто у мастеров, кто ждёт оплаты;
+ * Пульт салона: сколько записей впереди, кто в очереди, кто у мастеров, кто ждёт оплаты;
  * мастера — свободен / с клиентом / выходной; ближайшие записи, опоздания и записи из Telegram.
  */
 export default function SalonToday(props: { visits: Visit[]; masters: SalonMaster[]; now: number; onOpen: (v?: Visit) => void }) {

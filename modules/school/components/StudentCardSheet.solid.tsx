@@ -12,7 +12,7 @@ import type { ChargeView, EnrollmentView, StudentCard } from '../school.types';
 import { rpc } from '@/shared/rpc';
 
 /**
- * Карточка ученика (как StudentCardSheet.tsx): родитель, группы, начисления по месяцам, оплаты; оплата, уход, возврат.
+ * Карточка ученика: родитель, группы, начисления по месяцам, оплаты; оплата, уход, возврат.
  * Живые данные: оплата на другой кассе и отметки занятий меняют баланс в открытой карточке сами.
  */
 export default function StudentCardSheet(props: { customerId: number; onClose: () => void; onChanged: () => void; onEnroll: (c: { customerId: number; name: string }) => void }) {

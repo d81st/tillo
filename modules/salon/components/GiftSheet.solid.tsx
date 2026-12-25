@@ -6,7 +6,7 @@ import { Input } from '@/solid/components/ui/parts.solid';
 import { Button, Field, MoneyInput, Sheet, useAction } from '@/solid/shared/ui';
 import { rpc } from '@/shared/rpc';
 
-/** Продажа подарочного сертификата (как GiftSheet.tsx). Код называют клиенту: им закроют визит. */
+/** Продажа подарочного сертификата. Код называют клиенту: им закроют визит. */
 export default function GiftSheet(props: { onClose: () => void }) {
   const { run, pending } = useAction();
   const [amount, setAmount] = createSignal<number | null>(null);

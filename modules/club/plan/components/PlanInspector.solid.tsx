@@ -31,7 +31,7 @@ function Stepper(props: { label: string; value: number; onStep: (d: number) => v
   );
 }
 
-/** Боковая панель редактора плана (как PlanInspector.tsx): этаж, выбранный объект, добавить на план, точки не на плане */
+/** Боковая панель редактора плана: этаж, выбранный объект, добавить на план, точки не на плане */
 export default function PlanInspector(props: {
   floor: DraftFloor;
   edit: (fn: (d: Draft) => void) => void;

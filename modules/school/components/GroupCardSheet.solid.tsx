@@ -11,7 +11,7 @@ import { rpc } from '@/shared/rpc';
 const CELL: Record<Mark, string> = { present: 'text-money-in', late: 'text-amber-600', absent: 'text-money-out font-bold', excused: 'text-muted-foreground' };
 
 /**
- * Карточка группы (как GroupCardSheet.tsx): ученики с балансом и журнал посещаемости месяца. Живые данные: отметка
+ * Карточка группы: ученики с балансом и журнал посещаемости месяца. Живые данные: отметка
  * учителя с телефона и оплата на кассе видны в журнале сразу.
  */
 export default function GroupCardSheet(props: {

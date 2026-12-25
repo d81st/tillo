@@ -1,10 +1,6 @@
 import type { FastifyReply, FastifyRequest } from 'fastify';
 
-/**
- * Ограничение частоты для родных маршрутов Fastify — те же правила, что у express-rate-limit 7 с нашими настройками
- * (standardHeaders: 'draft-7', legacyHeaders: false): тот же счётчик (MemoryStore — своё окно у каждого адреса),
- * те же заголовки RateLimit-Policy, RateLimit и Retry-After, ответ 429 с тем же текстом.
- */
+/** Ограничение частоты: своё окно у каждого адреса, заголовки RateLimit-Policy, RateLimit и Retry-After, ответ 429 */
 
 interface Client {
   totalHits: number;
@@ -12,7 +8,7 @@ interface Client {
 }
 
 /**
- * Счётчик в памяти — перенос MemoryStore из express-rate-limit 7 (MIT) без изменений в логике: у каждого адреса
+ * Счётчик в памяти (логика — MemoryStore из express-rate-limit 7, MIT): у каждого адреса
  * своё окно с начала первого запроса; раз в окно клиенты без новых запросов убираются целиком (две карты вместо обхода).
  */
 class MemoryStore {
@@ -83,7 +79,7 @@ const resetSeconds = (resetTime: Date | undefined, windowMs: number) =>
 export function rateLimit(o: RateLimitOptions): RateLimiter {
   const store = new MemoryStore(o.windowMs);
   return async (req, reply) => {
-    // IP — как req.ip у Express с trust proxy 1: Fastify создан с тем же trustProxy (server.ts)
+    // IP клиента — из заголовка прокси (trustProxy в server.ts)
     const key = o.key ? o.key(req) : req.ip;
     const { totalHits, resetTime } = store.increment(key);
     const res = reply.raw;

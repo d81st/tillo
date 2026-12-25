@@ -8,7 +8,7 @@ import type { Membership } from '../memberships.types';
 import { rpc } from '@/shared/rpc';
 
 /**
- * Оплата времени абонементом в окне закрытия сессии (как MembershipPay.tsx). У сессии с клиентом — его абонементы;
+ * Оплата времени абонементом в окне закрытия сессии. У сессии с клиентом — его абонементы;
  * без клиента — поиск по имени или телефону (сервер всё равно проверит, что часы — этого гостя).
  */
 export default function MembershipPay(props: { customerId: number | null; value: Membership | null; onChange: (m: Membership | null) => void; covered: { minutes: number; amount: number } | null }) {

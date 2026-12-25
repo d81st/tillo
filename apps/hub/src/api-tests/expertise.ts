@@ -209,7 +209,7 @@ export default function expertiseTests() {
     const made: number[] = [];
     try {
       const mk = (extra: Record<string, unknown>) => asApi(rpc(admin).expertise.cases.save({ carModel: 'Nexia', plate: `N${made.length}${Math.floor(Math.random() * 1e6)}`, fee: 0, customerName: 'Клиент Номер', phone: '+998 90 800 00 02', receivedOn: '2026-09-30', ...extra }));
-      const next = async (date: string, token = admin) => (await rpc(token).numbering.next({ series: 'expertise_case', date })).number;
+      const next = async (date: string) => rpc(admin).numbering.info({ series: 'expertise_case', date }).then((x) => `${x.prefix}${x.next}${x.suffix}`);
       // Умолчание — как в заключениях AvtoExpert: «день-порядок/месяц/год», счёт заново каждый день
       assert.equal(await next('2026-09-30'), '30-1/09/07');
       for (const want of ['30-1/09/07', '30-2/09/07']) {
@@ -251,9 +251,9 @@ export default function expertiseTests() {
 
       // Права: следующий номер спрашивает офис; настройку меняют только владелец и администратор
       const opTok = operator;
-      assert.equal((await asApi(rpc(opTok).numbering.next({ series: 'expertise_case' }))).status, 200);
+      assert.equal((await asApi(rpc(opTok).numbering.info({ series: 'expertise_case' }))).status, 200);
       assert.equal((await asApi(rpc(opTok).numbering.save({ series: 'expertise_case', pattern: '{N}', reset: 'never', strict: false }))).status, 403);
-      assert.equal((await asApi(rpc(admin).numbering.next({ series: 'net_takogo' }))).status, 404);
+      assert.equal((await asApi(rpc(admin).numbering.info({ series: 'net_takogo' }))).status, 404);
       const listed = await rpc(owner).numbering.list();
       assert.deepEqual(listed.map((x: { series: string; custom: boolean }) => [x.series, x.custom]), [['expertise_case', false]]);
 

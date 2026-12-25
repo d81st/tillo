@@ -35,7 +35,7 @@ function localParts(iso: string) {
   return { date: `${d.getFullYear()}-${p(d.getMonth() + 1)}-${p(d.getDate())}`, time: `${p(d.getHours())}:${p(d.getMinutes())}` };
 }
 
-/** Новая бронь или изменение (как ReservationForm в Reservations.tsx): гость, сколько человек, когда, на сколько, стол */
+/** Новая бронь или изменение: гость, сколько человек, когда, на сколько, стол */
 function ReservationForm(props: { r: Reservation | null; tables: CafeTable[]; date: string; defaultTableId?: number | null; onClose: () => void; onDone: () => void }) {
   const r = props.r;
   const { run, pending } = useAction();
@@ -121,7 +121,7 @@ function ReservationForm(props: { r: Reservation | null; tables: CafeTable[]; da
 }
 
 /**
- * Брони дня (как ReservationsSheet в Reservations.tsx): кто, когда, за каким столом; «Пришли» открывает заказ.
+ * Брони дня: кто, когда, за каким столом; «Пришли» открывает заказ.
  * Живые данные (тема cafe): бронь, записанная другим сотрудником, видна сразу; «опаздывают» — по часам на экране.
  */
 export function ReservationsSheet(props: { tables: CafeTable[]; canWrite: boolean; onClose: () => void; onArrived: (orderId: number) => void }) {

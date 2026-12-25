@@ -191,7 +191,7 @@ function PackageSheet(props: { pkg: Package | null; zones: string[]; onClose: ()
 }
 
 /**
- * Тарифы (как RatesTab.tsx): тарифы по времени суток, пакеты, абонементы.
+ * Тарифы: тарифы по времени суток, пакеты, абонементы.
  * Живые данные (темы settings, stations, memberships): план или пакет, добавленный в другом окне, — сразу.
  */
 export default function RatesTab() {

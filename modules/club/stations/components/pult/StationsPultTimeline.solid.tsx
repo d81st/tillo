@@ -10,7 +10,7 @@ import { useLiveStations } from '../../stations.live';
 import { DayTimeline, TimelineLegend } from './DayTimeline.solid';
 
 /**
- * Пульт: дорожки столов за рабочий день (как StationsPultTimeline.tsx) — прошедшие игры, идущая и брони. Закрытая
+ * Пульт: дорожки столов за рабочий день — прошедшие игры, идущая и брони. Закрытая
  * сессия и новая бронь появляются на дорожке сразу (раньше — опрос раз в минуту).
  */
 export default function StationsPultTimeline(props: PultCtx) {

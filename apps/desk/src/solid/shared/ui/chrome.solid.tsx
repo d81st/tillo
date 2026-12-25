@@ -6,7 +6,7 @@ import { toolbar, toolbarActions, toolbarFill, toolbarRefresh, toolbarRefreshSpi
 import { Icon, type IconName } from '../icons.solid';
 import { Badge as UiBadge } from '../../components/ui/form.solid';
 
-/** Строка «обновлено N сек назад» + кнопка обновления + действия раздела (как Toolbar в shared/ui/chrome.tsx) */
+/** Строка «обновлено N сек назад» + кнопка обновления + действия раздела */
 export function Toolbar(props: { updatedAt: number | null; onRefresh: () => unknown; loading?: boolean; fill?: boolean; children?: JSX.Element }) {
   // Надпись «обновлено N назад» пересчитывается раз в 5 секунд
   const [tick, setTick] = createSignal(0);
@@ -40,7 +40,7 @@ export function Toolbar(props: { updatedAt: number | null; onRefresh: () => unkn
   );
 }
 
-/** Метка с цветом (как Badge в shared/ui/chrome.tsx) */
+/** Метка с цветом */
 export function Badge(props: { tone?: 'neutral' | 'success' | 'danger' | 'warning' | 'info' | 'accent'; children: JSX.Element; icon?: IconName; class?: string }) {
   return (
     <UiBadge variant={props.tone ?? 'neutral'} class={props.class}>
@@ -52,7 +52,7 @@ export function Badge(props: { tone?: 'neutral' | 'success' | 'danger' | 'warnin
   );
 }
 
-/** Сумма «150 000 сум» (как Money в shared/ui/money.tsx); ноль — без цвета */
+/** Сумма «150 000 сум»; ноль — без цвета */
 export function Money(props: { value: number; tone?: 'in' | 'out' | 'debt' | 'card' | 'auto'; signed?: boolean }) {
   const text = () => {
     const v = Math.round(props.value);

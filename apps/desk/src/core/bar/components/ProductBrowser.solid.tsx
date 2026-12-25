@@ -6,7 +6,7 @@ import type { Product } from '../../catalog/catalog.types';
 import type { Cart } from '../cart.lines';
 
 /**
- * Поиск + «таблетки» категорий + сетка товаров с ценой и остатком (как ProductBrowser.tsx). Плитки — по товару:
+ * Поиск + «таблетки» категорий + сетка товаров с ценой и остатком. Плитки — по товару:
  * нажатие меняет только число на плитке, остальные не перерисовываются.
  */
 export default function ProductBrowser(props: {

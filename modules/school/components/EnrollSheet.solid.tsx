@@ -6,7 +6,7 @@ import { cn } from '@/lib/utils';
 import type { GroupView, StudentRow } from '../school.types';
 import { rpc } from '@/shared/rpc';
 
-/** Записать ученика в группу (как EnrollSheet.tsx): нового (с родителем) или уже известного центру */
+/** Записать ученика в группу: нового (с родителем) или уже известного центру */
 export default function EnrollSheet(props: {
   groups: GroupView[];
   groupId?: number;

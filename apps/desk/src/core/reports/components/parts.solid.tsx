@@ -10,7 +10,7 @@ import type { DetailRow, Report } from '../reports.types';
 import { rpc } from '@/shared/rpc';
 import { detailsInput } from '../reports.rpc';
 
-/** Строка отчёта, которая раскрывается до операций, из которых состоит сумма (как XLine в parts.tsx) */
+/** Строка отчёта, которая раскрывается до операций, из которых состоит сумма */
 export function XLine(props: { label: JSX.Element; value: number; tone?: 'in' | 'out' | 'debt' | 'card'; query: string; details?: string; sub?: boolean; icon?: IconName }) {
   const [open, setOpen] = createSignal(false);
   const [rows, setRows] = createSignal<DetailRow[] | null>(null);

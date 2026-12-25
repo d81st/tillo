@@ -17,7 +17,7 @@ import OwnerTelegramCard from './OwnerTelegramCard.solid';
 import { rpc } from '../../../shared/rpc';
 
 /**
- * Аккаунт (как AccountTab.tsx): кто вошёл и куда, выход, своя зарплата, итоги в Telegram, тема и смена пароля.
+ * Аккаунт: кто вошёл и куда, выход, своя зарплата, итоги в Telegram, тема и смена пароля.
  * Две колонки — по ширине самого блока, а не экрана.
  */
 export default function AccountTab() {

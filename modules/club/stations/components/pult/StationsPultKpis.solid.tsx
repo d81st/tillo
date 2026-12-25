@@ -10,7 +10,7 @@ import { BOOKING_TOPICS } from '../../../bookings/bookings.time';
 import { rpc } from '@/shared/rpc';
 
 /**
- * Пульт: плитка «Брони сегодня» (как StationsPultKpis.tsx; занятость зала — в шапке панели «Зал»). Бронь с другого
+ * Пульт: плитка «Брони сегодня». Бронь с другого
  * устройства или из Telegram меняет число сразу (раньше — опрос раз в минуту).
  */
 export default function StationsPultKpis(props: PultCtx & { i: number }) {

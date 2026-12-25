@@ -92,7 +92,7 @@ function SeriesForm(props: { view: NumberingView; onSaved: (v: NumberingView) =>
 }
 
 /**
- * Нумерация документов (как NumberingSettingsCard.tsx): какие номера ставит система (дела, акты…). Ряды объявляют модули;
+ * Нумерация документов: какие номера ставит система (дела, акты…). Ряды объявляют модули;
  * нет рядов — карточки нет. Живые данные (тема numbering): ряд, изменённый в другом окне, обновится сам.
  */
 export default function NumberingSettingsCard() {

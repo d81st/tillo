@@ -36,7 +36,7 @@ function weekSummary(m: MasterSchedule, salon: { from: string; to: string }): st
 }
 
 /**
- * График мастеров: рабочие дни и часы на неделю и выходные на даты (как ScheduleSheet.tsx). Живые данные (темы salon
+ * График мастеров: рабочие дни и часы на неделю и выходные на даты. Живые данные (темы salon
  * и users): выходной, добавленный на другом устройстве, и новый мастер появляются в списке сами.
  */
 export default function ScheduleSheet(props: { onClose: () => void; onChanged?: () => void }) {

@@ -4,7 +4,7 @@ import { formatDuration, formatUZS } from '@/shared/format';
 import type { SalonService } from '../salon.types';
 
 /**
- * Выбор услуг одним нажатием: плитки по категориям, выбранные подсвечены (как ServicePicker.tsx).
+ * Выбор услуг одним нажатием: плитки по категориям, выбранные подсвечены.
  * Повторное нажатие убирает услугу. Внизу — итог: сумма и сколько займёт.
  */
 export default function ServicePicker(props: { services: SalonService[]; value: number[]; onChange: (ids: number[]) => void }) {

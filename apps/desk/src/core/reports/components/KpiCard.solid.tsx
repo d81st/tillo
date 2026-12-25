@@ -4,7 +4,7 @@ import type { IconName } from '../../../shared/icon-paths';
 import { cn } from '@/lib/utils';
 import { deltaPill, deltaView, kpiCard, kpiFootnote, kpiHead, kpiIcon, kpiLabel, kpiPillNarrow, kpiPillWide, kpiTone, kpiValue, type KpiTone } from './kpi.classes';
 
-/** Плашка «↑ 12,8%» (как DeltaPill в KpiCard.tsx) */
+/** Плашка «↑ 12,8%» */
 export function DeltaPill(props: { pct: number | null | undefined; invert?: boolean }) {
   const v = () => deltaView(props.pct, props.invert);
   return (
@@ -18,7 +18,7 @@ export function DeltaPill(props: { pct: number | null | undefined; invert?: bool
   );
 }
 
-/** Карточка показателя (как KpiCard.tsx): значок и название, крупная сумма, плашка изменения, пояснение */
+/** Карточка показателя: значок и название, крупная сумма, плашка изменения, пояснение */
 export function KpiCard(props: { icon: IconName; label: string; value: JSX.Element; tone?: KpiTone; pct?: number | null; invert?: boolean; footnote?: JSX.Element; children?: JSX.Element; class?: string }) {
   return (
     <div class={cn(kpiCard, props.tone && kpiTone[props.tone], props.class)}>

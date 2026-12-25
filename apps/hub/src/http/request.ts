@@ -2,7 +2,7 @@ import type { FastifyRequest } from 'fastify';
 import type { TLSSocket } from 'node:tls';
 
 /**
- * Протокол запроса — как req.protocol у Express с trust proxy 1: свой TLS или первое значение X-Forwarded-Proto
+ * Протокол запроса: свой TLS или первое значение X-Forwarded-Proto
  * (прокси Render). У Fastify request.protocol берёт последнее значение — поэтому своя функция.
  */
 export function requestProtocol(req: FastifyRequest): string {
@@ -12,7 +12,7 @@ export function requestProtocol(req: FastifyRequest): string {
   return header.split(',')[0].trim();
 }
 
-/** Внешний адрес сервера из запроса — как `${req.protocol}://${req.get('host')}` у Express */
+/** Внешний адрес сервера из запроса */
 export function requestOrigin(req: FastifyRequest): string {
   return `${requestProtocol(req)}://${req.headers.host}`;
 }

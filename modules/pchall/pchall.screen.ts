@@ -51,7 +51,6 @@ export const pchallScreen: ScreenModule = {
     actions: {
       'pchall.app.create': 'Касса ПК-зала добавлена',
       'pchall.app.code': 'Код подключения кассы ПК-зала',
-      'pchall.app.rename': 'Касса ПК-зала переименована',
       'pchall.app.revoke': 'Касса ПК-зала отключена',
       'pchall.prices': 'Цены ПК-зала',
     },

@@ -142,13 +142,6 @@ export async function newAppCode(id: number, user: AuthUser): Promise<AppCode> {
   return { id, ...code };
 }
 
-export async function renameApp(id: number, name: string, user: AuthUser) {
-  const r = await query('UPDATE club_apps SET name = $1 WHERE id = $2 AND business_id = app_business_id()', [name, id]);
-  if (!r.rowCount) throw new HttpError(404, 'Приложение не найдено', 'NOT_FOUND');
-  await audit(pool, user.id, 'pchall.app.rename', 'club_app', id, null, { name });
-  return pcHallOverview();
-}
-
 export async function revokeApp(id: number, user: AuthUser) {
   const r = await query(
     'UPDATE club_apps SET revoked_at = now(), token_hash = NULL, pair_code_hash = NULL WHERE id = $1 AND business_id = app_business_id() AND revoked_at IS NULL',

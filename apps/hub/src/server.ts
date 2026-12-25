@@ -1,5 +1,4 @@
 import { randomUUID } from 'node:crypto';
-import qs from 'qs';
 import Fastify, { LogController, type FastifyInstance, type FastifyReply, type FastifyRequest } from 'fastify';
 import { createFallback } from './http/fallback.js';
 import { healthRoutes } from './http/health.js';
@@ -22,7 +21,7 @@ import { SLOW_REQUEST_MS, callKey, recordRequest } from './core/metrics/index.js
 // Части модулей отраслей — к ядру до первого запроса (и до фоновых задач index.ts)
 registerModules();
 
-/** Все адреса API — родные маршруты Fastify (http/native.ts); Express больше нет */
+/** Адреса, которые не стали серверными функциями (http/native.ts) */
 export const NATIVE_ROUTES: NativeMounts = [
   ['/api/health', healthRoutes],
   ['/api/live', liveRoutes],
@@ -38,12 +37,9 @@ export const NATIVE_ROUTES: NativeMounts = [
 const SOCKETS: SocketMounts = [['/api/club-app/live', clubAppSocket]];
 
 /**
- * Сервер сайта на Fastify (шаг 2 перехода, docs/STACK_REVIEW.md, раздел 7).
- *
- * Fastify принимает каждый запрос: даёт ему номер (заголовок ответа X-Request-Id) и пишет строку журнала
- * pino — метод, путь, ответ, время, клуб и сотрудник. Адреса API — родные маршруты (NATIVE_ROUTES, http/native.ts).
- * Остальное — экраны сайта, SPA-переход и «не найдено» — http/fallback.ts: тот же порядок и те же библиотеки,
- * что были внутри Express (body-parser, serve-static, send), на исходных объектах запроса и ответа Node.js.
+ * Сервер сайта на Fastify. Каждому запросу — номер (заголовок X-Request-Id) и строка журнала: метод, путь, ответ, время, бизнес и сотрудник.
+ * Дальше запрос берёт первый, кому он подходит: серверные функции (http/rpc.ts) → адреса касс, устройств и платёжных систем (http/native.ts) →
+ * экраны и «не найдено» (http/fallback.ts).
  */
 
 declare module 'node:http' {
@@ -70,18 +66,16 @@ export function createServer(opts: { log?: boolean; serverFns?: AnyRouter } = {}
     genReqId: (req) => requestId(req.headers),
     // Свои строки журнала (ниже) вместо двух стандартных на запрос
     logController: new LogController({ disableRequestLogging: true }),
-    // Адрес, который не разобрал Fastify (битый %), — в общий обработчик (экраны и «не найдено»), как было у Express
+    // Адрес, который не разобрал Fastify (битый %), — в общий обработчик (экраны и «не найдено»)
     frameworkErrors: (_error, request, reply) => {
       reply.hijack();
       fallback(request.raw, reply.raw);
     },
-    // Как было у Node.js по умолчанию: запрос, не дошедший за 5 минут, обрывается
+    // Запрос, не дошедший за 5 минут, обрывается
     requestTimeout: 300_000,
-    // Как у Express: «/адрес/» и «/адрес» — один адрес; строка запроса разбирается тем же qs и с теми же настройками,
-    // что у Express 4 («a[b]=1» — объект, «a[]=1» — массив), — касается только родных маршрутов.
-    // Регистр букв в адресе, как у Express, не важен («/API/Users» — тот же адрес; значения параметров не меняются)
-    routerOptions: { ignoreTrailingSlash: true, caseSensitive: false, querystringParser: (str: string) => qs.parse(str, { allowPrototypes: true }) },
-    // Как у Express (trust proxy 1): IP клиента — из заголовка прокси Render; нужен ограничению частоты
+    // «/адрес/» и «/адрес» — один адрес, регистр букв не важен («/API/Users»; значения параметров не меняются)
+    routerOptions: { ignoreTrailingSlash: true, caseSensitive: false },
+    // IP клиента — из заголовка прокси Render (одного, ближайшего): нужен ограничению частоты
     trustProxy: (_addr: string, hop: number) => hop < 1,
   });
 
@@ -110,7 +104,7 @@ export function createServer(opts: { log?: boolean; serverFns?: AnyRouter } = {}
     done();
   });
 
-  // Всё, что не взял родной маршрут Fastify, — экраны и «не найдено». Тело здесь не читается: его читает обработчик (как express.json)
+  // Всё остальное — экраны и «не найдено»; тело не читается
   const toFallback = (request: FastifyRequest, reply: FastifyReply) => {
     reply.hijack();
     fallback(request.raw, reply.raw);

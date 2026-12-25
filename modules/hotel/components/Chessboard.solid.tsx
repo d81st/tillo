@@ -8,7 +8,7 @@ function stayOn(room: Room, day: string) {
   return room.stays.find((s) => s.arrivesOn <= day && day < s.departsOn) ?? null;
 }
 
-/** 14 дней по номерам (как Chessboard.tsx): кто живёт и кто забронирован */
+/** 14 дней по номерам: кто живёт и кто забронирован */
 export default function Chessboard(props: { rooms: Room[]; today: string }) {
   const days = () => Array.from({ length: 14 }, (_, i) => addDays(props.today, i));
   return (

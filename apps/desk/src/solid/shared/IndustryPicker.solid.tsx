@@ -6,7 +6,7 @@ import { radioText } from '../../shared/ui/styles';
 import { RadioCard, RadioGroup } from '../components/ui/radio-group.solid';
 import { Icon } from './icons.solid';
 
-/** Выбор вида бизнеса (как shared/IndustryPicker.tsx): отрасли по сферам; сфера — только заголовок группы */
+/** Выбор вида бизнеса: отрасли по сферам; сфера — только заголовок группы */
 export default function IndustryPicker(props: { value: Industry | ''; onChange: (v: Industry) => void }) {
   return (
     <RadioGroup value={props.value} onValueChange={(v) => props.onChange(v as Industry)}>

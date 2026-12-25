@@ -17,7 +17,7 @@ import { rpc } from '@/shared/rpc';
 type DiscountMode = 'none' | 'p10' | 'p20' | 'custom';
 
 /**
- * Счёт заказа (как OrderPaySheet.tsx): блюда − скидка − баллы + обслуживание → наличные / карта / долг / частями; чаевые
+ * Счёт заказа: блюда − скидка − баллы + обслуживание → наличные / карта / долг / частями; чаевые
  * официанту отдельно, сверх счёта. Деньги — в кассу смены.
  */
 export default function OrderPaySheet(props: { order: CafeOrder; servicePct?: number; onClose: () => void; onDone: () => void }) {

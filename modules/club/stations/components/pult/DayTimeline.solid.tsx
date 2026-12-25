@@ -17,7 +17,7 @@ const TL = {
   book: 'border border-dashed border-money-debt bg-[rgba(242,179,61,0.12)] text-money-debt',
 };
 
-/** Дорожки столов за рабочий день (как DayTimeline.tsx): дорожка стола — по месту, меняются только её полосы */
+/** Дорожки столов за рабочий день: дорожка стола — по месту, меняются только её полосы */
 export function DayTimeline(props: { stations: Station[]; sessions: SessionRow[]; bookings: Booking[]; window: { from: number; to: number }; now: number }) {
   const span = () => props.window.to - props.window.from;
   const pc = (t: number) => ((Math.min(Math.max(t, props.window.from), props.window.to) - props.window.from) / span()) * 100;

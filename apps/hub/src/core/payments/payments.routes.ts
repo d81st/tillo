@@ -15,8 +15,7 @@ const testPageLimiter = limited(60);
 const hookLimiter = limited(1200);
 
 /**
- * Форма Click — как express.urlencoded({ extended: false, limit: '50kb' }): только utf-8, не больше 1000 полей,
- * разбор querystring (те же ошибки и тот же объект без прототипа).
+ * Форма Click: только utf-8 и не больше 1000 полей.
  */
 function parseForm(bytes: Buffer, contentType: string): unknown {
   const charset = (/;\s*charset\s*=\s*"?([^";]+)"?/i.exec(contentType)?.[1] ?? 'utf-8').toLowerCase();
@@ -37,7 +36,7 @@ const TOKEN40 = '(^[A-Za-z0-9_-]{20,40}$)';
 
 /**
  * Без входа: тестовая страница «банка» (по токену заявки) и уведомления провайдеров
- * (по токену бизнеса в адресе; подпись проверяет описание провайдера его ключами). Родные маршруты Fastify.
+ * (по токену бизнеса в адресе; подпись проверяет описание провайдера его ключами).
  */
 export const publicPayRoutes: NativeRoutes = (r) => {
   const page = { open: true, rateLimit: testPageLimiter };

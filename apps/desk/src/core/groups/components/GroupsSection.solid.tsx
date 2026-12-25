@@ -180,7 +180,7 @@ function GroupCard(props: { group: Group; candidates: GroupBusiness[]; onChange:
 }
 
 /**
- * Группы бизнесов владельца (как GroupsSection.tsx): по умолчанию бизнесы отдельные; в группе — общий отчёт и общие
+ * Группы бизнесов владельца: по умолчанию бизнесы отдельные; в группе — общий отчёт и общие
  * функции, которые поддерживают все бизнесы группы. Живые данные (тема groups): изменение с другого устройства видно сразу.
  */
 export default function GroupsSection(props: { onChanged?: () => void }) {

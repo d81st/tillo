@@ -32,7 +32,7 @@ export function scrollToActive(box: HTMLElement | undefined) {
 
 const key = (v: string | number) => `v:${v}`;
 
-/** Фильтры-«таблетки» (как Chips в shared/ui/fields.tsx); значение — строка или число */
+/** Фильтры-«таблетки»; значение — строка или число */
 export function Chips<T extends string | number>(props: {
   options: Array<{ value: T; label: JSX.Element; tone?: 'danger' | 'warning' }>;
   value: T | null;
@@ -67,7 +67,7 @@ export function Chips<T extends string | number>(props: {
 }
 
 /**
- * Поле формы (как Field в shared/ui/fields.tsx): подпись, само поле, подсказка или ошибка.
+ * Поле формы: подпись, само поле, подсказка или ошибка.
  * Поле ввода внутри само привязывается к подписи (for/id); без поля ввода (переключатель, «таблетки») обёртка —
  * группа, подписанная через aria-labelledby.
  */
@@ -126,7 +126,7 @@ export function MoreFields(props: { label: string; summary?: string; defaultOpen
   );
 }
 
-/** Итог к оплате крупно (как TotalDue в shared/ui/fields.tsx) */
+/** Итог к оплате крупно */
 export function TotalDue(props: { label: JSX.Element; value: JSX.Element }) {
   return (
     <div class={cls.totalDue}>
@@ -196,7 +196,7 @@ export function Segmented<T extends string>(props: {
   );
 }
 
-/** Шаг длинной формы (как FormStep в shared/ui/fields.tsx): номер, название, пометка справа */
+/** Шаг длинной формы: номер, название, пометка справа */
 export function FormStep(props: { n: number; title: JSX.Element; aside?: JSX.Element; children: JSX.Element }) {
   return (
     <section class={cls.formStep} data-slot="form-step">
@@ -214,7 +214,7 @@ export function FormStep(props: { n: number; title: JSX.Element; aside?: JSX.Ele
   );
 }
 
-/** Строка с переключателем (как Switch в shared/ui/fields.tsx): тап по всей строке переключает */
+/** Строка с переключателем: тап по всей строке переключает */
 export function Switch(props: { checked: boolean; onChange: (v: boolean) => void; label: JSX.Element; description?: JSX.Element; disabled?: boolean }) {
   return (
     <label data-slot="switch-row" class={cn(cls.switchRow, props.disabled && cls.switchRowDisabled)}>
@@ -230,7 +230,7 @@ export function Switch(props: { checked: boolean; onChange: (v: boolean) => void
 }
 
 /**
- * Целое число с кнопками «−» и «+» (как NumberStepper в shared/ui/steppers.tsx). Значение — строкой, как в поле:
+ * Целое число с кнопками «−» и «+». Значение — строкой, как в поле:
  * пока человек печатает, поле может быть пустым. Подпись поля называет группу (поле ввода номер подписи не берёт).
  */
 export function NumberStepper(props: { value: string; onChange: (v: string) => void; min?: number; max?: number; step?: number; suffix?: string; disabled?: boolean; label?: string }) {
@@ -276,7 +276,7 @@ export function NumberStepper(props: { value: string; onChange: (v: string) => v
 }
 
 /**
- * Длительность с кнопками «−» и «+» (как DurationStepper в shared/ui/steppers.tsx): «2 ч 30 мин», шаг step минут.
+ * Длительность с кнопками «−» и «+»: «2 ч 30 мин», шаг step минут.
  * Быстрые варианты (1 ч, 2 ч…) — чипами рядом; здесь — точная подстройка.
  */
 export function DurationStepper(props: { value: number | null; onChange: (v: number) => void; min?: number; max?: number; step?: number; disabled?: boolean }) {

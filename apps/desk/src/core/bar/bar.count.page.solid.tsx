@@ -347,7 +347,7 @@ function CountView(props: { id: number; onBack: () => void; bindRefresh: (fn: ()
 }
 
 /**
- * Ревизия склада (как bar.count.page.tsx): список ревизий или одна ревизия (?id=). Темы живых данных — products
+ * Ревизия склада: список ревизий или одна ревизия (?id=). Темы живых данных — products
  * (адреса ревизий — /api/products/counts): насчитанное, начатые и проведённые ревизии видны на всех телефонах сразу.
  */
 export default function StockCountPage() {

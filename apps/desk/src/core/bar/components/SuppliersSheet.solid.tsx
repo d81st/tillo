@@ -29,7 +29,7 @@ interface SupplierCard extends Supplier {
 const TOPICS = ['suppliers', 'products', 'expenses'];
 
 /**
- * Поставщики (как SuppliersSheet.tsx): сколько кому должны, приходы и оплаты; оплата долга частями. Список и карточка —
+ * Поставщики: сколько кому должны, приходы и оплаты; оплата долга частями. Список и карточка —
  * живые: приход на другой кассе или оплата из «Расходов» меняют долг сразу, без повторного открытия.
  */
 export default function SuppliersSheet(props: { onClose: () => void }) {

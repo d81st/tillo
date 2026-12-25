@@ -42,7 +42,7 @@ function PhotoThumb(props: { id: number; onOpen: (url: string) => void }) {
 }
 
 /**
- * Формулы краски и фото клиента (как ClientHistory.tsx). На визите — чтобы мастер видел, что красили в прошлый раз;
+ * Формулы краски и фото клиента. На визите — чтобы мастер видел, что красили в прошлый раз;
  * в карточке клиента встаёт «островом». Живые данные (тема salon): формула, записанная мастером с телефона, видна сразу.
  */
 export default function ClientHistory(props: { customerId: number; visitId?: number }) {

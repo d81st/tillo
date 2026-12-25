@@ -4,7 +4,7 @@ import { errorState, errorText, skeletonCard, skeletonStack, skeletonWidth } fro
 import { Icon, type IconName } from '../icons.solid';
 import { Button } from './button.solid';
 
-/** Заглушка, пока данные грузятся (как shared/ui/states.tsx): полосы разной длины; card — внутри карточки */
+/** Заглушка, пока данные грузятся: полосы разной длины; card — внутри карточки */
 export function Skeleton(props: { lines?: number; card?: boolean }) {
   const bars = () => <For each={Array.from({ length: props.lines ?? 3 }, (_, i) => i)}>{(i) => <SkeletonBar style={{ width: skeletonWidth(i) }} />}</For>;
   return (
