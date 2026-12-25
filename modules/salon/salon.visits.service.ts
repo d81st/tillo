@@ -324,8 +324,11 @@ export async function unpayVisit(id: number, reason: string, user: AuthUser) {
       else await queueRefund(client, { ref: { type: 'visit', id }, amount: num(p.amount), method: p.method, userId: user.id, title: `Оплата визита #${id} отменена` });
     }
     await client.query(`UPDATE debts SET voided_at = now() WHERE id = ANY($1::int[])`, [debts.rows.map((d) => d.id)]);
-    if (paid.salon_pass_id) await client.query('UPDATE customer_salon_passes SET visits_left = visits_left + 1 WHERE id = $1', [paid.salon_pass_id]);
-    if (paid.gift_card_id) await client.query('UPDATE salon_gift_cards SET balance = balance + $2 WHERE id = $1', [paid.gift_card_id, paid.gift_amount]);
+    // Абонемент или сертификат успели отменить: за остаток деньги уже отданы, поэтому он снова действует — ровно на то, что вернул этот визит
+    if (paid.salon_pass_id)
+      await client.query(`UPDATE customer_salon_passes SET visits_left = CASE status WHEN 'cancelled' THEN 1 ELSE visits_left + 1 END, status = 'active' WHERE id = $1`, [paid.salon_pass_id]);
+    if (paid.gift_card_id)
+      await client.query(`UPDATE salon_gift_cards SET balance = CASE status WHEN 'cancelled' THEN $2::bigint ELSE balance + $2::bigint END, status = 'active' WHERE id = $1`, [paid.gift_card_id, paid.gift_amount]);
     await undoLoyalty(client, { visitId: id }, user.id);
     await restoreVisitStock(client, id, user.id);
     // Товары остаются в счёте визита неоплаченными

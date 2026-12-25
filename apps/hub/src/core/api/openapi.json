@@ -23085,6 +23085,58 @@
     }
    }
   },
+  "/salon/passes/list": {
+   "post": {
+    "tags": [
+     "salon"
+    ],
+    "operationId": "salon.passes.list",
+    "summary": "Проданные абонементы: сколько визитов осталось; поиск по клиенту",
+    "description": "Только читает. Модуль: Салон. Нужно любое из прав: visits.pay, visits.manage, reports.view.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "q": {
+          "default": "",
+          "type": "string",
+          "maxLength": 60
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/SalonPass"
+         }
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
   "/salon/passes/sell": {
    "post": {
     "tags": [
@@ -23239,8 +23291,8 @@
      "salon"
     ],
     "operationId": "salon.passes.cancel",
-    "summary": "Отменить абонемент с возвратом",
-    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Салон. Нужно любое из прав: visits.manage.",
+    "summary": "Отменить абонемент: деньги за оставшиеся визиты — клиенту",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Салон. Нужно любое из прав: visits.void.",
     "parameters": [
      {
       "$ref": "#/components/parameters/IdempotencyKey"
@@ -23407,6 +23459,58 @@
           "status",
           "soldAt"
          ]
+        }
+       }
+      }
+     },
+     "default": {
+      "description": "Отказ: текст для человека, код для программы и, если дело в поле, его имя",
+      "content": {
+       "application/json": {
+        "schema": {
+         "$ref": "#/components/schemas/ApiError"
+        }
+       }
+      }
+     }
+    }
+   }
+  },
+  "/salon/gifts/list": {
+   "post": {
+    "tags": [
+     "salon"
+    ],
+    "operationId": "salon.gifts.list",
+    "summary": "Проданные сертификаты: сколько осталось. Код — только последние знаки; найти можно и по коду целиком",
+    "description": "Только читает. Модуль: Салон. Нужно любое из прав: visits.pay, visits.manage, reports.view.",
+    "requestBody": {
+     "required": true,
+     "content": {
+      "application/json": {
+       "schema": {
+        "type": "object",
+        "properties": {
+         "q": {
+          "default": "",
+          "type": "string",
+          "maxLength": 60
+         }
+        }
+       }
+      }
+     }
+    },
+    "responses": {
+     "200": {
+      "description": "Готово",
+      "content": {
+       "application/json": {
+        "schema": {
+         "type": "array",
+         "items": {
+          "$ref": "#/components/schemas/SalonGiftSold"
+         }
         }
        }
       }
@@ -23654,8 +23758,8 @@
      "salon"
     ],
     "operationId": "salon.gifts.cancel",
-    "summary": "Отменить сертификат с возвратом",
-    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Салон. Нужно любое из прав: visits.manage.",
+    "summary": "Отменить сертификат: остаток — клиенту",
+    "description": "Меняет данные: повторяйте с тем же Idempotency-Key — второй раз не проведётся. Модуль: Салон. Нужно любое из прав: visits.void.",
     "parameters": [
      {
       "$ref": "#/components/parameters/IdempotencyKey"
@@ -31528,6 +31632,65 @@
      "balance"
     ]
    },
+   "SalonGiftSold": {
+    "type": "object",
+    "properties": {
+     "id": {
+      "type": "number"
+     },
+     "codeEnd": {
+      "type": "string"
+     },
+     "amount": {
+      "type": "number"
+     },
+     "balance": {
+      "type": "number"
+     },
+     "buyerName": {
+      "type": "string"
+     },
+     "recipientName": {
+      "type": "string"
+     },
+     "expiresAt": {
+      "anyOf": [
+       {
+        "type": "null"
+       },
+       {
+        "type": "string"
+       }
+      ]
+     },
+     "soldAt": {
+      "type": "string"
+     },
+     "state": {
+      "enum": [
+       "active",
+       "cancelled",
+       "expired",
+       "used"
+      ]
+     },
+     "refundAmount": {
+      "type": "number"
+     }
+    },
+    "required": [
+     "id",
+     "codeEnd",
+     "amount",
+     "balance",
+     "buyerName",
+     "recipientName",
+     "expiresAt",
+     "soldAt",
+     "state",
+     "refundAmount"
+    ]
+   },
    "SalonPass": {
     "type": "object",
     "properties": {
@@ -31577,6 +31740,17 @@
      },
      "soldAt": {
       "type": "string"
+     },
+     "state": {
+      "enum": [
+       "active",
+       "cancelled",
+       "expired",
+       "used"
+      ]
+     },
+     "refundAmount": {
+      "type": "number"
      }
     },
     "required": [
@@ -31590,7 +31764,9 @@
      "price",
      "expiresAt",
      "status",
-     "soldAt"
+     "soldAt",
+     "state",
+     "refundAmount"
     ]
    },
    "SalonPassPlan": {

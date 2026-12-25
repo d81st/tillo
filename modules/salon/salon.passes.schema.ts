@@ -30,3 +30,4 @@ const id = z.number().int().positive();
 export const savePassPlanSchema = passPlanSchema.extend({ id: id.optional() });
 export const customerIdSchema = z.object({ customerId: id });
 export const cancelPassInputSchema = cancelPassSchema.extend({ id });
+export const listPassesSchema = z.object({ q: z.string().trim().max(60).optional().default('') });

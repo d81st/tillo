@@ -107,10 +107,12 @@ const TRADES = {
     noGoods: true,
     async setup(own, tills) {
       await fn('salon/services/save', { name: 'Стрижка', price: 50_000, durationMin: 30 }, own);
+      await fn('salon/passes/savePlan', { name: '5 стрижек', visits: 5, price: 200_000 }, own);
       await fn('users/create', { username: `${tills.tag}-m`, password: 'day-pass-1', fullName: 'Азиза', role: 'master', isMaster: true, commissionPct: 40 }, own);
     },
-    // 50 000: 30 000 сразу, 20 000 в долг и вернули. Потом оплату отменили целиком и приняли заново — картой
-    cash: 0,
+    // 50 000: 30 000 сразу, 20 000 в долг и вернули. Потом оплату отменили целиком и приняли заново — картой.
+    // Абонемент за 200 000 вернули наличными; сертификат на 70 000 продали за наличные, а вернули на карту
+    cash: 70_000,
     async day(k) {
       const { p, btn, sheet, go } = k;
       await go('/salon');
@@ -123,7 +125,18 @@ const TRADES = {
       await btn(/^Оплата/).last().click();
       await partlyInDebt(k, 30_000, 'Малика');
     },
-    async after({ p, btn, sheet, go, toast }) {
+    async after({ p, btn, sheet, go, toast, field }) {
+      /** «Проданные»: ⋯ → отменить с возвратом */
+      const refund = async (who, sum, how) => {
+        await sheet().getByRole('button', { name: who }).click();
+        await p.getByRole('menuitem', { name: 'Отменить с возвратом' }).click();
+        await sheet().getByText(`${sum.toLocaleString('ru-RU').replace(/\s/g, ' ')} сум`).first().waitFor();
+        await sheet().getByText(how).click();
+        await field('Причина').fill('Клиент переезжает');
+        await p.screenshot({ path: `${SHOTS}/refund-${who}${PHONE ? '-phone' : ''}.png` });
+        await btn('Отменить и вернуть').click();
+        await toast('отменён, клиенту —');
+      };
       await go('/salon');
       await p.locator('main button').filter({ hasText: 'оплачен' }).first().click();
       await btn('Действия с визитом').click();
@@ -135,6 +148,27 @@ const TRADES = {
       await sheet().getByText('Карта', { exact: true }).last().click();
       await btn(/^Принять 50 000/).last().click();
       await toast('50 000 сум принята');
+      await go('/salon');
+      await btn('Абонементы').click();
+      await sheet().getByText('5 стрижек').first().click();
+      await sheet().getByPlaceholder('Имя или телефон').fill('Лола');
+      await btn('Наличные').click();
+      await toast('Абонемент продан');
+      await btn('Абонементы').click();
+      await sheet().getByText('Проданные').click();
+      await sheet().getByText('5 из 5').waitFor();
+      await refund('Лола', 200_000, 'Наличными');
+      await sheet().getByText('возвращено 200 000 сум').waitFor();
+      await p.keyboard.press('Escape');
+      await btn('Сертификаты').click();
+      await field('Сумма').fill('70000');
+      await field('Кому подарок').fill('Мама');
+      await btn('Наличные').click();
+      await toast('Сертификат продан');
+      await btn('Готово').click();
+      await btn('Сертификаты').click();
+      await sheet().getByText('Проданные').click();
+      await refund('Мама', 70_000, 'На карту');
     },
   },
   Магазин: {

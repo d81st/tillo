@@ -1,13 +1,13 @@
 import { assertPerm, can, fn, HttpError, todayInBusinessTz } from '@hub/kit';
 import { canAll, canSeeAll } from './salon.access.js';
 import { masterEarnings } from './salon.earnings.service.js';
-import { cancelGiftInputSchema, lookupGiftSchema, sellGiftSchema } from './salon.gifts.schema.js';
-import { cancelGift, lookupGift, sellGift } from './salon.gifts.service.js';
+import { cancelGiftInputSchema, listGiftsSchema, lookupGiftSchema, sellGiftSchema } from './salon.gifts.schema.js';
+import { cancelGift, listGifts, lookupGift, sellGift } from './salon.gifts.service.js';
 import { addPhotoSchema, colorNoteInputSchema, customerHistorySchema, photoIdSchema } from './salon.history.schema.js';
 import { addColorNote, addPhoto, clientHistory, hidePhoto, photoBytes } from './salon.history.service.js';
 import { saveMaterials } from './salon.materials.js';
-import { cancelPassInputSchema, customerIdSchema, savePassPlanSchema, sellPassSchema } from './salon.passes.schema.js';
-import { cancelPass, customerPasses, listPassPlans, savePassPlan, sellPass } from './salon.passes.service.js';
+import { cancelPassInputSchema, customerIdSchema, listPassesSchema, savePassPlanSchema, sellPassSchema } from './salon.passes.schema.js';
+import { cancelPass, customerPasses, listPasses, listPassPlans, savePassPlan, sellPass } from './salon.passes.service.js';
 import { addDayOffSchema, dayOffIdSchema, mastersDaySchema, saveScheduleInputSchema, slotsSchema } from './salon.schedule.schema.js';
 import { addDayOff, listMasters, listSchedules, removeDayOff, saveSchedule, slotsFor } from './salon.schedule.service.js';
 import { materialsInputSchema, saveServiceSchema } from './salon.services.schema.js';
@@ -31,6 +31,8 @@ const work = salon.meta({ perms: ['visits.manage', 'visits.own'] });
 const manage = salon.meta({ perms: ['services.manage'] });
 /** Краска и фото клиента пишет тот, кто ведёт визит или принимает оплату */
 const write = salon.meta({ perms: ['visits.manage', 'visits.own', 'visits.pay'] });
+/** Проданные абонементы и сертификаты видят касса и тот, кто смотрит отчёты */
+const sold = salon.meta({ perms: ['visits.pay', 'visits.manage', 'reports.view'] }).route({ method: 'GET' });
 
 export const salonFns = {
   services: {
@@ -122,10 +124,12 @@ export const salonFns = {
       .route({ method: 'GET' })
       .input(customerIdSchema)
       .handler(({ input }) => customerPasses(input.customerId)),
+    /** Проданные абонементы: сколько визитов осталось; поиск по клиенту */
+    list: sold.input(listPassesSchema).handler(({ input }) => listPasses(input.q)),
     /** Продать абонемент */
     sell: salon.meta({ perms: ['visits.pay'] }).input(sellPassSchema).handler(({ input, context }) => sellPass(input, context.user)),
-    /** Отменить абонемент с возвратом */
-    cancel: salon.meta({ perms: ['visits.manage'] }).input(cancelPassInputSchema).handler(({ input: { id, ...d }, context }) => cancelPass(id, d, context.user)),
+    /** Отменить абонемент: деньги за оставшиеся визиты — клиенту */
+    cancel: salon.meta({ perms: ['visits.void'] }).input(cancelPassInputSchema).handler(({ input: { id, ...d }, context }) => cancelPass(id, d, context.user)),
   },
   gifts: {
     /** Найти сертификат по коду — для оплаты визита им */
@@ -138,10 +142,12 @@ export const salonFns = {
         if (!card) throw new HttpError(404, 'Сертификат не найден или уже использован');
         return card;
       }),
+    /** Проданные сертификаты: сколько осталось. Код — только последние знаки; найти можно и по коду целиком */
+    list: sold.input(listGiftsSchema).handler(({ input }) => listGifts(input.q)),
     /** Продать подарочный сертификат */
     sell: salon.meta({ perms: ['visits.pay'] }).input(sellGiftSchema).handler(({ input, context }) => sellGift(input, context.user)),
-    /** Отменить сертификат с возвратом */
-    cancel: salon.meta({ perms: ['visits.manage'] }).input(cancelGiftInputSchema).handler(({ input: { id, ...d }, context }) => cancelGift(id, d, context.user)),
+    /** Отменить сертификат: остаток — клиенту */
+    cancel: salon.meta({ perms: ['visits.void'] }).input(cancelGiftInputSchema).handler(({ input: { id, ...d }, context }) => cancelGift(id, d, context.user)),
   },
   history: {
     /** Краска и фото клиента: смотрят все в салоне */

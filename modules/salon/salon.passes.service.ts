@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import { audit, type AuthUser, type Db, HttpError, num, payBack, pool, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
 import type { cancelPassSchema, passPlanSchema, sellPassSchema } from './salon.passes.schema.js';
+import { prepaidState } from './salon.prepaid.js';
 import type { SalonPass, SalonPassPlan } from './salon.types.js';
 
 /** Время для экрана — строкой ISO (через функцию дата пришла бы датой, а экран считает от строки) */
@@ -33,6 +34,8 @@ function passView(r: Record<string, unknown>): SalonPass {
     expiresAt: iso(r.expires_at),
     status: r.status as string,
     soldAt: iso(r.sold_at)!,
+    state: prepaidState(r, r.visits_left as number),
+    refundAmount: num(r.refund_amount),
   };
 }
 
@@ -81,6 +84,19 @@ export async function customerPasses(customerId: number): Promise<SalonPass[]> {
        AND (p.expires_at IS NULL OR p.expires_at > now())
      ORDER BY p.sold_at`,
     [customerId],
+  );
+  return rows.map(passView);
+}
+
+/** Проданные абонементы: действующие сверху; поиск по имени или телефону клиента */
+export async function listPasses(q: string): Promise<SalonPass[]> {
+  const { rows } = await pool.query(
+    `SELECT p.*, c.name AS customer_name FROM customer_salon_passes p
+     JOIN customers c ON c.id = p.customer_id
+     WHERE ($1 = '' OR c.name ILIKE '%' || $1 || '%' OR c.phone LIKE '%' || $1 || '%')
+     ORDER BY (p.status = 'active' AND p.visits_left > 0 AND (p.expires_at IS NULL OR p.expires_at > now())) DESC, p.sold_at DESC
+     LIMIT 100`,
+    [q.replace(/[%_\\]/g, '')],
   );
   return rows.map(passView);
 }

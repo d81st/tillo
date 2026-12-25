@@ -21,3 +21,4 @@ const id = z.number().int().positive();
 
 export const lookupGiftSchema = z.object({ code: z.string().max(40) });
 export const cancelGiftInputSchema = cancelGiftSchema.extend({ id });
+export const listGiftsSchema = z.object({ q: z.string().trim().max(60).optional().default('') });

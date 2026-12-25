@@ -131,6 +131,9 @@ export interface SalonPassPlan {
 }
 
 /** Абонемент клиента: сколько визитов осталось и до какого дня */
+/** Проданный абонемент или сертификат: действует, израсходован, вышел срок, отменён с возвратом */
+export type PrepaidState = 'active' | 'used' | 'expired' | 'cancelled';
+
 export interface SalonPass {
   id: number;
   customerId: number;
@@ -143,6 +146,22 @@ export interface SalonPass {
   expiresAt: string | null;
   status: string;
   soldAt: string;
+  state: PrepaidState;
+  refundAmount: number;
+}
+
+/** Проданный сертификат в списке: код целиком не показываем — по нему платят */
+export interface SalonGiftSold {
+  id: number;
+  codeEnd: string;
+  amount: number;
+  balance: number;
+  buyerName: string;
+  recipientName: string;
+  expiresAt: string | null;
+  soldAt: string;
+  state: PrepaidState;
+  refundAmount: number;
 }
 
 /** Формула краски клиента */

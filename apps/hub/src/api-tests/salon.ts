@@ -384,6 +384,45 @@ export default function salonTests() {
     assert.equal((await pool.query('SELECT balance FROM salon_gift_cards WHERE id = $1', [card.id])).rows[0].balance, '0');
   });
 
+  test(725, 'салон: абонемент и сертификат отменяют с возвратом, а отмена оплаты визита после этого не съедает визит', async () => {
+    const me = await rpc(owner).auth.me();
+    await setModules([...new Set([...me.modules, 'salon', 'shifts'])]);
+    if (!(await rpc().shifts.current()).shift) await rpc().shifts.open({ cashStart: 0 });
+    const adm = (await rpc(owner).users.list()).users.find((u: { username: string }) => u.username === 'adm')!;
+    await pool.query('UPDATE users SET is_master = TRUE WHERE id = $1', [adm.id]);
+    const svc = await rpc(owner).salon.services.save({ name: 'Возврат-стрижка', price: 60000, durationMin: 30 });
+    const plan = await rpc(owner).salon.passes.savePlan({ name: '4 стрижки', visits: 4, price: 200000 });
+    const pass = await rpc(admin).salon.passes.sell({ planId: plan.id, customer: { customerName: 'Возврат Салон' }, payRest: 'cash' });
+    const gift = await rpc(admin).salon.gifts.sell({ amount: 100000, recipientName: 'Возврат Подруге', payRest: 'card' });
+    const pay = async (by: { salonPassId?: number; giftCardId?: number }) => {
+      const v = await rpc(admin).salon.visits.create({ kind: 'queue', masterId: adm.id, serviceIds: [svc.id], customer: { customerId: pass.customerId } });
+      if (v.status !== 'in_service') await rpc(admin).salon.visits.start({ id: v.id, masterId: adm.id });
+      await rpc(admin).salon.visits.close({ id: v.id, ...by, settlement: { payments: [] } });
+      return v.id;
+    };
+    const [byPass, byGift] = [await pay({ salonPassId: pass.id }), await pay({ giftCardId: gift.id })];
+    const passNow = async () => (await rpc(admin).salon.passes.list({ q: 'Возврат Салон' }))[0];
+    const giftNow = async () => (await rpc(admin).salon.gifts.list({ q: 'возврат подруге' }))[0];
+    assert.deepEqual([(await passNow()).visitsLeft, (await passNow()).state], [3, 'active']);
+    assert.deepEqual([(await giftNow()).balance, (await giftNow()).state], [40000, 'active']);
+    assert.equal('code' in (await giftNow()), false, 'код сертификата в списке целиком не виден');
+    assert.equal((await rpc(admin).salon.gifts.list({ q: gift.code.toLowerCase() })).length, 1, 'по коду целиком — находится');
+    // Деньги за остаток отдаёт тот, кому можно отменять оплату: кассир — нет
+    await assert.rejects(rpc().salon.passes.cancel({ id: pass.id, reason: 'уехал' }), rpcFails(403));
+    await assert.rejects(rpc().salon.gifts.cancel({ id: gift.id, reason: 'не нужен' }), rpcFails(403));
+    await rpc(admin).salon.passes.cancel({ id: pass.id, reason: 'уехал', refundMethod: 'cash' });
+    await rpc(admin).salon.gifts.cancel({ id: gift.id, reason: 'не нужен', refundMethod: 'card' });
+    const back = await pool.query(`SELECT ref_type, method, amount::int AS n FROM payments WHERE kind = 'refund' AND ((ref_type = 'salon_pass' AND ref_id = $1) OR (ref_type = 'salon_gift' AND ref_id = $2)) ORDER BY ref_type`, [pass.id, gift.id]);
+    assert.deepEqual(back.rows, [{ ref_type: 'salon_gift', method: 'card', n: -40000 }, { ref_type: 'salon_pass', method: 'cash', n: -150000 }]);
+    assert.deepEqual([(await passNow()).state, (await passNow()).refundAmount, (await giftNow()).state], ['cancelled', 150000, 'cancelled']);
+    // Визиты отменили уже после возврата: вернулся ровно один визит и ровно те деньги, что были на них потрачены
+    await rpc(admin).salon.visits.unpay({ id: byPass, reason: 'ошиблись' });
+    await rpc(admin).salon.visits.unpay({ id: byGift, reason: 'ошиблись' });
+    assert.deepEqual([(await passNow()).visitsLeft, (await passNow()).state], [1, 'active']);
+    assert.deepEqual([(await giftNow()).balance, (await giftNow()).state], [60000, 'active']);
+    for (const id of [byPass, byGift]) await rpc(admin).salon.visits.cancel({ id, reason: 'проверка' });
+  });
+
   test(730, 'салон: формула краски и фото остаются у клиента', async () => {
     const me = await rpc(owner).auth.me();
     await setModules([...new Set([...me.modules, 'salon'])]);

@@ -3,12 +3,14 @@ import { formatUZS } from '@/shared/format';
 import CustomerPicker from '@/core/customers/components/CustomerPicker';
 import { emptyCustomer, type CustomerValue } from '@/core/customers/customers.value';
 import { Input } from '@/components/ui/parts';
-import { Button, Field, MoneyInput, Sheet, useAction } from '@/shared/ui';
+import { Button, Field, MoneyInput, Segmented, Sheet, useAction } from '@/shared/ui';
 import { rpc } from '@/shared/rpc';
+import SoldPrepaid from './SoldPrepaid';
 
 /** Продажа подарочного сертификата. Код называют клиенту: им закроют визит. */
 export default function GiftSheet(props: { onClose: () => void }) {
   const { run, pending } = useAction();
+  const [tab, setTab] = createSignal<'sell' | 'sold'>('sell');
   const [amount, setAmount] = createSignal<number | null>(null);
   const [recipient, setRecipient] = createSignal('');
   const [days, setDays] = createSignal('');
@@ -38,10 +40,24 @@ export default function GiftSheet(props: { onClose: () => void }) {
 
   return (
     <Sheet title="Подарочный сертификат" onClose={props.onClose}>
+      <Show when={!sold()}>
+        <Segmented
+          block
+          value={tab()}
+          onChange={setTab}
+          options={[
+            { value: 'sell', label: 'Продать' },
+            { value: 'sold', label: 'Проданные' },
+          ]}
+        />
+      </Show>
+      <Show when={tab() === 'sold'}>
+        <SoldPrepaid kind="gift" />
+      </Show>
       <Show
         when={sold()}
         fallback={
-          <div class="flex flex-col gap-3">
+          <div class="flex flex-col gap-3" hidden={tab() !== 'sell'}>
             <Field label="Сумма">
               <MoneyInput value={amount()} onChange={setAmount} />
             </Field>

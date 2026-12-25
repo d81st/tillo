@@ -1,6 +1,8 @@
 import { randomInt } from 'node:crypto';
 import type { z } from 'zod';
 import { audit, type AuthUser, type Db, HttpError, num, payBack, pool, requireOpenShift, resolveCustomer, settle, withTx } from '@hub/kit';
+import { prepaidState } from './salon.prepaid.js';
+import type { SalonGiftSold } from './salon.types.js';
 import type { cancelGiftSchema, sellGiftSchema } from './salon.gifts.schema.js';
 
 /** Время для экрана — строкой ISO (через функцию дата пришла бы датой, а экран считает от строки) */
@@ -76,6 +78,21 @@ export async function lookupGift(code: string) {
     [normalized],
   );
   return rows[0] ? giftView(rows[0]) : null;
+}
+
+/** Проданные сертификаты: действующие сверху; поиск по покупателю, «кому» или коду целиком */
+export async function listGifts(q: string): Promise<SalonGiftSold[]> {
+  const { rows } = await pool.query(
+    `${GIFT_SQL}
+     WHERE ($1 = '' OR c.name ILIKE '%' || $1 || '%' OR g.recipient_name ILIKE '%' || $1 || '%' OR g.code = upper($1))
+     ORDER BY (g.status = 'active' AND g.balance > 0 AND (g.expires_at IS NULL OR g.expires_at > now())) DESC, g.sold_at DESC
+     LIMIT 100`,
+    [q.replace(/[%_\\]/g, '')],
+  );
+  return rows.map((r: Record<string, unknown>) => {
+    const { id, code, amount, balance, buyerName, recipientName, expiresAt, soldAt } = giftView(r);
+    return { id, codeEnd: code.slice(-3), amount, balance, buyerName, recipientName, expiresAt, soldAt, state: prepaidState(r, balance), refundAmount: num(r.refund_amount) };
+  });
 }
 
 export async function cancelGift(id: number, d: z.infer<typeof cancelGiftSchema>, user: AuthUser) {

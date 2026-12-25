@@ -5,7 +5,8 @@ import { emptyCustomer, type CustomerValue } from '@/core/customers/customers.va
 import { useAuth } from '@/shared/auth';
 import { createLiveQuery } from '@/shared/hooks';
 import { Input } from '@/components/ui/parts';
-import { Button, Field, Sheet, formRow, useAction } from '@/shared/ui';
+import { Button, Field, Segmented, Sheet, formRow, useAction } from '@/shared/ui';
+import SoldPrepaid from './SoldPrepaid';
 import type { SalonService } from '../salon.types';
 import { rpc } from '@/shared/rpc';
 
@@ -23,6 +24,7 @@ export default function PassesSheet(props: { services: SalonService[]; onClose: 
   const { can } = useAuth();
   const { run, pending } = useAction();
   const plans = createLiveQuery({ fetch: () => rpc.salon.passes.plans(), topics: ['salon'] });
+  const [tab, setTab] = createSignal<'sell' | 'sold'>('sell');
   const [name, setName] = createSignal('');
   const [visits, setVisits] = createSignal('5');
   const [price, setPrice] = createSignal('');
@@ -50,7 +52,19 @@ export default function PassesSheet(props: { services: SalonService[]; onClose: 
 
   return (
     <Sheet title="Абонементы салона" onClose={props.onClose}>
-      <div class="flex flex-col gap-3">
+      <Segmented
+        block
+        value={tab()}
+        onChange={setTab}
+        options={[
+          { value: 'sell', label: 'Продать' },
+          { value: 'sold', label: 'Проданные' },
+        ]}
+      />
+      <Show when={tab() === 'sold'}>
+        <SoldPrepaid kind="pass" />
+      </Show>
+      <div class="flex flex-col gap-3" hidden={tab() !== 'sell'}>
         <For each={(plans.data() ?? []).filter((p) => p.isActive)}>
           {(p) => (
             <button type="button" onClick={() => sell() && setPlanId(p.id)} class={planId() === p.id ? 'rounded-md border border-primary px-3 py-2 text-left' : 'rounded-md border border-border px-3 py-2 text-left'}>
