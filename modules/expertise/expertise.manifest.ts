@@ -3,7 +3,7 @@ import { defineModule } from '../../apps/hub/src/catalog/manifest.js';
 /**
  * Автоэкспертиза: дела офиса — автомобиль, клиент, эксперт, статус и оплата заключения в общую кассу.
  * Перенос из отдельного приложения AvtoExpert Pro (мастер заключения, оценка по MBS-15, документ .docx) — следующими
- * частями плана (docs/NEXT_STAGE.md, раздел Ж).
+ * частями плана (docs/archive/EXPERTISE_PLAN.md).
  */
 export const EXPERTISE_MODULE = defineModule({
   key: 'expertise',

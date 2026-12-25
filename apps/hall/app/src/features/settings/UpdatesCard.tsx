@@ -53,7 +53,7 @@ export function UpdatesCard() {
           <div class="space-y-3 p-4">
             <Show
               when={i().enabled}
-              fallback={<Note tone="warn">В эту кассу не зашит ключ проверки выпусков — обновлять компьютеры отсюда нельзя. Ключ вносится при сборке кассы (см. docs/NEXT_STAGE.md, «Ключи»).</Note>}
+              fallback={<Note tone="warn">В эту кассу не зашит ключ проверки выпусков — обновлять компьютеры отсюда нельзя. Ключ вносится при сборке кассы (см. docs/PC_CLUB_LAUNCH.md, «Ключи подписи»).</Note>}
             >
               <Note>
                 Положите выпуск (файлы <span class="num">TilloPc-версия.exe</span> и <span class="num">.release.json</span> от сборки) в папку <span class="num">{i().dir}</span>. Касса проверяет подпись и целостность; неподписанное и подменённое не раздаётся. Сами компьютеры ничего не обновляют — только по вашей кнопке.

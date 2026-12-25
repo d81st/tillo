@@ -15,7 +15,7 @@ export const listExpenses = <T = unknown>(from, to) => api<T>(`/api/expenses?fro
 const list = await rpc.expenses.list({ from, to });   // тип ответа — из сервера, неверный вход — ошибка сборки
 ```
 
-Выбор инструмента и почему не метафреймворк (SolidStart, TanStack Start) — `docs/FULLSTACK_PLAN.md`, разделы 3–4.
+Выбор инструмента и почему не метафреймворк (SolidStart, TanStack Start) — `docs/archive/FULLSTACK_PLAN.md`, разделы 3–4.
 Коротко: сервер остаётся Fastify (живые данные, бот, касса ПК-клуба ходят в обычные адреса), а **oRPC** встаёт в него
 обычным обработчиком, не требует генерации кода и умеет отдавать то же самое как REST с OpenAPI.
 

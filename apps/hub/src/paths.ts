@@ -22,7 +22,7 @@ const SERVER_DIR = findServerDir(dirname(fileURLToPath(import.meta.url)));
 export const SERVER_SRC = join(SERVER_DIR, 'src');
 /** Корень репозитория */
 const REPO_DIR = dirname(dirname(SERVER_DIR));
-/** modules/ — отрасли в одной папке: экран, серверные функции, схемы, миграции (docs/FULLSTACK_PLAN.md) */
+/** modules/ — отрасли в одной папке: экран, серверные функции, схемы, миграции (docs/archive/FULLSTACK_PLAN.md) */
 export const MODULES_DIR = join(REPO_DIR, 'modules');
 /** Собранные экраны (при сборке apps/desk/dist копируется в apps/hub/public) */
 export const PUBLIC_DIR = join(SERVER_DIR, 'public');

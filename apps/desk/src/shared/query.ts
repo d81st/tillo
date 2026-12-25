@@ -2,7 +2,7 @@ import { QueryClient } from '@tanstack/query-core';
 import { apiEvents, getToken } from './api';
 
 /**
- * Общий кэш данных экранов — TanStack Query (docs/SHELL_PLAN.md, шаг 4.1; учебник, глава 24). Экраны его напрямую не
+ * Общий кэш данных экранов — TanStack Query (docs/archive/SHELL_PLAN.md, шаг 4.1; учебник, глава 24). Экраны его напрямую не
  * трогают: загрузка идёт через createLiveQuery (shared/hooks.ts), которая держит запрос в этом кэше. Сюда же
  * со следующего шага роутер кладёт данные раздела до перехода.
  *

@@ -3,7 +3,7 @@ namespace TilloPc.Core;
 /**
  * Годится ли этот компьютер для зала: какая Windows, выпуск, версия, UEFI, безопасная загрузка, TPM 2.0, лицензия.
  * Факты собирает App (реестр и PowerShell на самом ПК), оценка — здесь, чтобы правила проверялись на любой системе.
- * Правила — из docs/NEXT_STAGE.md, часть Б: Windows 11 Pro 64-бит, версия 24H2/25H2, TPM 2.0 и Secure Boot включены, лицензия.
+ * Правила — из docs/PC_CLUB_LAUNCH.md: Windows 11 Pro 64-бит, версия 24H2/25H2, TPM 2.0 и Secure Boot включены, лицензия.
  */
 public sealed record WindowsFacts
 {

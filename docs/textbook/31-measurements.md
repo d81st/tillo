@@ -21,7 +21,7 @@
 - **задержка цикла событий** (`monitorEventLoopDelay`): занят процессор — растёт; и память процесса.
 
 **Показ** — функция `rpc.platform.performance` (только администратору системы) и вкладка «Скорость» в панели
-администрирования (`apps/desk/src/core/platform/components/PlatformPerformance.solid.tsx`), обновляется раз в 30 с.
+администрирования (`apps/desk/src/core/platform/components/PlatformPerformance.tsx`), обновляется раз в 30 с.
 
 **Журнал**: ответ дольше 3 с пишется предупреждением «медленный запрос» (`warn`) — в журнале Render его видно фильтром
 по уровню, среди тысяч обычных строк.

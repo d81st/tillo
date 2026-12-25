@@ -7,11 +7,11 @@
   и `@tillo/desk`, один `package-lock.json`): `npm ci` в корне. Сервер собирается вместе с пакетами (`apps/hub/dist/index.js`, `node_modules` ему не нужна; тяжёлое и редкое — через `await import()`, глава 72), отрасли переезжают в `modules/`.
   Общий код — в `packages/` как библиотека без импортов из Tillo (`packages/README.md`); серверные функции — oRPC
   (`@tillo/rpc`, прослойка `apps/hub/src/http/rpc.ts`, клиент `apps/desk/src/shared/rpc.ts`; учебник, глава 6).
-  Модуль в одной папке — по образцу `modules/expenses/` (правила — `docs/ARCHITECTURE.md`, «Модуль в одной папке»; учебник, глава 7).
+  Модуль в одной папке — по образцу `modules/expenses/` (правила — `docs/ARCHITECTURE.md`, «Файлы модуля»; учебник, глава 7).
 - Render выкатывает каждую отправку в `main` на прод сразу. Перед отправкой: проверка типов
   (`apps/hub: npx tsc --noEmit`, `apps/desk: npx tsc -b`), ESLint (`npm run lint` в `apps/hub` и `apps/desk`, `npx eslint .` в `modules`),
   пакеты `packages/*` (`npx tsc --noEmit && npm run lint && npm test` в папке пакета; правила — `packages/README.md`),
-  мёртвый код (`npm run knip` в корне — неиспользуемые файлы, экспорты и пакеты; настройка `knip.json`),
+  мёртвый код (`npm run knip` в корне — неиспользуемые файлы, экспорты и пакеты; настройка `knip.json`), ссылки в документах (`node scripts/docs-links.mjs`),
   сборка экранов и тесты API (`TEST_DATABASE_URL=… npm test` в `apps/hub`). Те же проверки после каждой отправки
   запускает GitHub (`.github/workflows/ci.yml`, касса ПК-клуба — `hall-ci.yml`): результат смотреть так же, как сборку
   на Windows (`gh api repos/d81st/tillo/commits/<sha>/check-runs`).
@@ -35,9 +35,9 @@
   один и тот же экран — в окне программы Tauri и с сервера зала для браузера). React в проекте нет (решение владельца 22.12) и не возвращается.
   Свои проверки: `cd apps/hall && npx tsc --noEmit && npm test && npm run ui:build`; посмотреть экран —
   `npm run playground` (живой зал на имитаторах). К сайту не подключён и на Render не собирается.
-- `apps/hall/core/` — сервер зала на Rust, переносится по частям рядом с Node.js (план — `docs/HALL_RUST_REVIEW.md`, раздел 3; учебник, глава 43).
+- `apps/hall/core/` — сервер зала на Rust, переносится по частям рядом с Node.js (план — `docs/archive/HALL_RUST_REVIEW.md`, раздел 3; учебник, глава 43).
   Правильный ответ — нынешний TypeScript. Меняешь `billing.ts`, `protocol.ts`, `secrets.ts`, `backup.ts`, `guests.ts`, `bookings.ts`, `bar.ts`, `staff.ts`, `links.ts`, `hardware.ts`, `report.ts`, `games.ts`, `hall.ts` — меняй и Rust (`core/src/hall/`, сверка `core/cases/hall.test.ts`); `agents.ts`, `transport.ts`, `discovery.ts`, `wol.ts`, `cert.ts` — `core/src/net/` (сверка `core/cases/link.test.ts`); `api.ts` — `core/src/net/api/` (сверка `core/cases/api.test.ts`); `cloud.ts`, `cloud-live.ts`, `license.ts`, `updates.ts` — `core/src/net/site/`, `hall/site.rs`, `license.rs`, `updates.rs` (сверка `core/cases/cloud.test.ts`); `main.ts`, `home.ts`, `watch.ts` — `core/src/life.rs`, `home.rs`, `service.rs`, `show.ts` — `core/src/show/`, `win/` (установщик общий, `-Rust`); новый шаг базы в `db.ts` —
-  отправить и `core/src/schema.sql` (его пишет `core:cases`). На Rust номер строки — свой тип (`hall/ids.rs`), слово с конечным списком — перечисление (`words.rs`), запись — только через `Tx` (`db.rs`). Запрос, который читает растущую таблицу (сессии, журнал, деньги…) целиком, проверки не пропускают (`scripts/plans.mjs`, `core/src/plans.rs`): нужен указатель. Проверка: `cd apps/hall && npm run core:cases && (cd core && cargo fmt --check &&
+  отправить и `core/src/schema.sql` (его пишет `core:cases`). На Rust номер строки — свой тип (`hall/ids.rs`), слово с конечным списком — перечисление (`words.rs`), запись — только через `Tx` (`db.rs`). Запрос, который читает растущую таблицу (сессии, журнал, деньги…) целиком, проверки не пропускают (`apps/hall/scripts/plans.mjs`, `core/src/plans.rs`): нужен указатель. Проверка: `cd apps/hall && npm run core:cases && (cd core && cargo fmt --check &&
   cargo clippy --all-targets && cargo test) && npm run core:base`; служба Windows — `win/check-kassa-rust.ps1` в сборке `hall-app.yml`.
 - `apps/hall/pc/` — программа игрового ПК (C#, .NET 10). Проверки: `cd apps/hall/pc && dotnet test --project tests/TilloPc.Tests`
   (сквозная — при установленных пакетах `apps/hall/`). На Windows её собирает и запускает GitHub Actions
@@ -45,11 +45,11 @@
 - Старую историю этих двух бизнесов (сданные смены, прошлые отчёты) при необходимости можно менять и очищать —
   владелец разрешил, она ему не понадобится. Перед удалением назвать, что именно удаляется, и получить «да».
   Остальные данные в базе прода не терять.
-- Смена стека (идея владельца 11.12, `docs/NEXT_STAGE.md`, пункт 7 плана) — только по частям: нынешний стек не убирать,
+- Смена стека (идея владельца 11.12; разбор и ход — `docs/archive/STACK_REVIEW.md`; на сайте закончена) — только по частям: нынешний стек не убирать,
   пока новый не заменит его полностью и не проработает на настоящих бизнесах. Исключение по решению владельца 22.12: старый экран
   кассы на React убран, WebSocket с сайтом и сервер зала на Rust начаты без проверки в клубе; сервер зала на Node.js работает, пока Rust не заменит его целиком.
-- Код раскладывается по правилам `docs/ARCHITECTURE.md` (модуль: `index.ts`, `*.routes.ts`, `*.service.ts`,
-  `*.schema.ts`, `*.types.ts`). Новый код — сразу по этим правилам.
+- Код раскладывается по правилам `docs/ARCHITECTURE.md` (модуль: `*.manifest.ts`, `*.types.ts`, `*.schema.ts`, `*.service.ts`, `*.server.ts`,
+  `*.page.tsx`, `*.screen.ts`). Новый код — сразу по этим правилам.
 - Схема проекта — «ядро + модули отраслей» (решение владельца 29.11, `docs/ARCHITECTURE.md`): ядро не знает про
   отрасли, новая отрасль — только новый модуль (папки: ядро — `core/` на сервере и на экране, отрасль — `modules/<модуль>/`: сервер, экран и общий код в одной папке), в общие таблицы ядра колонки под отрасль не добавлять. Переход по шагам —
   `docs/PLATFORM_PLAN.md`, раздел 13. ПК-клуб — тоже модуль.
@@ -102,5 +102,6 @@
   Проверку TLS и прокси не отключать.
 - Новая отрасль приносит и свои первые шаги для нового бизнеса — `<модуль>.start.ts` (учебник, глава 64).
 - «Владелец смотрит, но руками не трогает» — только через `watches()` (сервер — `middleware/auth.ts`, экран — `useAuth()`), не `role === 'owner'`: одиночка включает «Я сам работаю за кассой» (глава 65).
-- Что сделано и что осталось по этапам — `docs/NEXT_STAGE.md`, блок «С чего начать новой сессии» в самом начале.
+- **Документы:** карта — `docs/README.md`; что сделано, что осталось и что ждёт владельца — `docs/NEXT_STAGE.md` (держать коротким: сделанное — одной строкой,
+  подробности — главой учебника). Законченный план переносить в `docs/archive/`, нынешнее устройство там не искать. Поменял поведение — поправить `docs/FEATURES.md`.
 

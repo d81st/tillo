@@ -23,10 +23,10 @@
 
 - Страница: `createLiveQuery(stationsList)` (с источником — `createLiveQuery({ ...customersList, source: dq })`).
 - Описание экрана: `prefetch: [stationsList, hallPlan]` (`ScreenPage.prefetch`, `apps/desk/src/shared/screens.ts`).
-- Маршрут (`apps/desk/src/app/root.solid.tsx`): `loader` вызывает `prefetchLive` для каждого описания — **не ждёт**:
+- Маршрут (`apps/desk/src/app/root.tsx`): `loader` вызывает `prefetchLive` для каждого описания — **не ждёт**:
   переход не задерживается, а страница присоединяется к уже идущему запросу (тот же ключ кэша) или берёт готовые
   данные. Раздел недоступен сотруднику (модуль выключен, нет права) — заранее ничего не грузится.
-- `prefetchLive` и `liveData` — в `apps/desk/src/solid/shared/hooks.ts`. У запросов с общим ключом `staleTime` 5 секунд:
+- `prefetchLive` и `liveData` — в `apps/desk/src/shared/hooks.ts`. У запросов с общим ключом `staleTime` 5 секунд:
   только что загруженное маршрутом страница второй раз не запрашивает; живые темы и опрос работают как раньше.
 
 **Попутно — одна копия вместо нескольких.** Точки зала описывали шесть мест (страница, части пульта через

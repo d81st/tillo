@@ -31,7 +31,7 @@ export const pultFns = {
 ### Экран пульта — `modules/pult/`
 
 `git mv` страницы, плиток, панелей, «Требует внимания», объявлений, классов и окна рабочего дня. Мини-график нужен и
-«Отчётам» (ядро) — он переехал в общие детали: `apps/desk/src/solid/shared/Sparkline.solid.tsx` и `apps/desk/src/shared/spark.ts`.
+«Отчётам» (ядро) — он переехал в общие детали: `apps/desk/src/shared/Sparkline.tsx` и `apps/desk/src/shared/spark.ts`.
 Детали, из которых модули собирают свои части пульта (`Panel`, `DashKpi`, `legend`, классы), отрасли берут из
 `@modules/pult/components/parts.solid` и `@modules/pult/pult.classes`.
 

@@ -12,7 +12,7 @@ import { withClaim } from '../core/lib/claim.js';
 import { collectChanges, countWrite, publishChanges } from '../core/live/index.js';
 
 /**
- * Серверные функции Tillo (учебник, глава 6; docs/FULLSTACK_PLAN.md, раздел 5): oRPC (пакет @tillo/rpc) и прослойка,
+ * Серверные функции Tillo (учебник, глава 6; docs/archive/FULLSTACK_PLAN.md, раздел 5): oRPC (пакет @tillo/rpc) и прослойка,
  * которая делает для каждой функции то же, что nativeApi (http/native.ts) — для адреса:
  * вход → модуль → preGuard → права → guard → лимит частоты → контекст бизнеса (RLS) → ключ повтора → функция →
  * живые темы после успеха. Ошибки — та же errorResponse: экран получает `{ error, code, field }` и тот же код ответа.
