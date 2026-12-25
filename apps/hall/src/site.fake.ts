@@ -19,7 +19,7 @@ import { callName, lostFields, mergeShape, shapeOf, unknownFields, type Contract
  */
 const CONTRACT_FILE = fileURLToPath(new URL('../../../contracts/club-app.json', import.meta.url));
 const RECORD = process.env.CONTRACT_RECORD === '1';
-export const contract: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
+const contract: Contract = JSON.parse(readFileSync(CONTRACT_FILE, 'utf8'));
 export const contractProblems: string[] = [];
 const sentRequests: Record<string, { shape: ReturnType<typeof shapeOf>; example: unknown }> = {};
 

@@ -58,7 +58,7 @@ function slotOf(localMinutes: number): { minute: number; dow: number } {
 const localMinuteOf = (ms: number, tzOffsetMin: number): number => Math.floor(ms / MINUTE) + tzOffsetMin;
 
 /** Действует ли промежуток в эту минуту этого дня недели */
-export function bandApplies(b: Band, minute: number, dow: number): boolean {
+function bandApplies(b: Band, minute: number, dow: number): boolean {
   if (!inBand(b, minute)) return false;
   if (!b.days || b.days.length === 0) return true;
   // Ночная часть промежутка через полночь (до «to») — продолжение вчерашнего дня
@@ -84,7 +84,7 @@ export function rateAtMs(t: Tariff, ms: number, tzOffsetMin: number): number {
  */
 
 /** Сколько стоит minutes минут игры подряд с момента fromMs — без округления */
-export function costOfMinutes(t: Tariff, fromMs: number, minutes: number, tzOffsetMin: number): number {
+function costOfMinutes(t: Tariff, fromMs: number, minutes: number, tzOffsetMin: number): number {
   let rates = 0;
   const start = localMinuteOf(fromMs, tzOffsetMin);
   for (let i = 0; i < minutes; i++) {

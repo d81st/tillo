@@ -23,7 +23,7 @@ export interface LicensePayload {
   state: string;
 }
 
-export type LicenseState = 'off' | 'none' | 'ok' | 'warn' | 'expired';
+type LicenseState = 'off' | 'none' | 'ok' | 'warn' | 'expired';
 
 export interface LicenseStatus {
   state: LicenseState;
@@ -47,7 +47,7 @@ interface Stored {
 export const signedText = (payload: string) => `tillo-license|${payload}`;
 
 /** Подпись верна? Любая ошибка разбора — «нет» */
-export function verifyLicense(publicKeyPem: string, payload: string, signature: string): boolean {
+function verifyLicense(publicKeyPem: string, payload: string, signature: string): boolean {
   try {
     return verify('sha256', Buffer.from(signedText(payload)), { key: createPublicKey(publicKeyPem), dsaEncoding: 'ieee-p1363' }, Buffer.from(signature, 'base64'));
   } catch {

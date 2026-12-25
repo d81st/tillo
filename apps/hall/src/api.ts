@@ -70,7 +70,7 @@ const STATUS: Record<string, number> = {
 export type UiSource = (name: string) => Buffer | null;
 
 /** Экран кассы из каталога; адрес не может вывести за его пределы */
-export function dirSource(dir: string): UiSource {
+function dirSource(dir: string): UiSource {
   const root = normalize(dir);
   return (name) => {
     const path = normalize(join(root, name));

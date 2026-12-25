@@ -3,7 +3,7 @@
  * Разбор только читает текст; ничего не сохраняет — сохранение делает Hall.importPcs после просмотра.
  */
 
-export interface PcImportRow {
+interface PcImportRow {
   name: string;
   zone: string;
   /** Сетевой адрес платы для «включить по сети»; пусто — не указан */

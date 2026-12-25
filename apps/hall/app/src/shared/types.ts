@@ -44,7 +44,7 @@ export interface Payment {
   /** С баланса гостя с аккаунтом */
   balance?: number;
 }
-export type Method = 'cash' | 'card' | 'other';
+type Method = 'cash' | 'card' | 'other';
 /** Куда вернуть несыгранное: деньгами или гостю на баланс */
 export type RefundTo = Method | 'balance';
 
@@ -94,7 +94,7 @@ export interface GuestOp {
 }
 
 /** Скидка гостя по накопленным тратам */
-export interface GuestDiscount {
+interface GuestDiscount {
   percent: number;
   /** Потрачено на время с даты правил */
   spent: number;
@@ -194,7 +194,7 @@ export interface PcView {
 /** Сегодня связь обрывалась столько раз — стоит проверить кабель и сеть */
 export const MANY_DROPS = 3;
 
-export interface Band {
+interface Band {
   from: number;
   to: number;
   hourlyRate: number;
@@ -295,7 +295,7 @@ export interface LinkHistory {
 }
 
 /** Коротко о связи с сайтом Tillo; null — в этой кассе она выключена */
-export interface CloudBrief {
+interface CloudBrief {
   linked: boolean;
   revoked: boolean;
   pending: number;
@@ -408,7 +408,7 @@ export interface BarSale {
   syncError: string | null;
 }
 
-export interface PcImportLine {
+interface PcImportLine {
   line: number;
   name: string;
   zone: string;
@@ -433,7 +433,7 @@ export interface GuestRules {
   rulesText: string;
 }
 
-export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'noshow';
+type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'noshow';
 
 /** Бронь компьютера */
 export interface Booking {
@@ -457,7 +457,7 @@ export interface BookingRules {
 }
 
 /** Лицензия кассы (подписана сервером сайта): off — проверка не включена, none — ещё не получена, ok, warn — скоро закончится, expired — новые сессии не продаются */
-export interface LicenseInfo {
+interface LicenseInfo {
   state: 'off' | 'none' | 'ok' | 'warn' | 'expired';
   pcs: number | null;
   until: number | null;

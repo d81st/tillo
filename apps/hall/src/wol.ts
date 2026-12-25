@@ -8,7 +8,7 @@ import { networkInterfaces } from 'node:os';
  */
 
 /** MAC вида «AA:BB:CC:DD:EE:FF» → шесть байт */
-export function macBytes(mac: string): Buffer {
+function macBytes(mac: string): Buffer {
   const hex = mac.replace(/[^0-9a-f]/gi, '');
   if (hex.length !== 12) throw new Error('MAC — 12 шестнадцатеричных знаков');
   return Buffer.from(hex, 'hex');

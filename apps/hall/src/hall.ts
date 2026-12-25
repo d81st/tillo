@@ -58,7 +58,7 @@ const sumOf = (p: Payment | undefined) => (p?.cash ?? 0) + (p?.card ?? 0) + (p?.
 /** Сколько из оплаты проходит через кассу смены */
 const drawerOf = (p: Payment | undefined) => (p?.cash ?? 0) + (p?.card ?? 0) + (p?.other ?? 0);
 
-export type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
+type SessionMode = 'unlimited' | 'time' | 'amount' | 'package';
 
 /** Что покупает гость: время, сумму или пакет */
 export interface Purchase {
@@ -110,7 +110,7 @@ export interface ReferralRules {
   minTopup: number;
 }
 
-export const DEFAULT_REFERRAL_RULES: ReferralRules = { inviterBonus: 0, friendBonus: 0, minTopup: 0 };
+const DEFAULT_REFERRAL_RULES: ReferralRules = { inviterBonus: 0, friendBonus: 0, minTopup: 0 };
 
 /** Скидки гостям по накопленным тратам: от суммы from — percent процентов от цены времени */
 export interface DiscountRules {
@@ -121,7 +121,7 @@ export interface DiscountRules {
   since: number | null;
 }
 
-export const DEFAULT_DISCOUNT_RULES: DiscountRules = { tiers: [], packages: false, since: null };
+const DEFAULT_DISCOUNT_RULES: DiscountRules = { tiers: [], packages: false, since: null };
 
 /** Права кассира (роль operator); администратор может всё. Настраивает владелец: Настройки → «Клуб» → «Права кассира» */
 export interface OperatorRights {
@@ -139,7 +139,7 @@ export interface OperatorRights {
   collect: boolean;
 }
 
-export const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false, credit: false, collect: false };
+const DEFAULT_OPERATOR_RIGHTS: OperatorRights = { revenue: false, payout: true, free: false, fine: false, credit: false, collect: false };
 
 /** Правила гостей и экрана входа — Hall.guestRules */
 export interface GuestRules {
@@ -166,7 +166,7 @@ function isLogo(l: { hash: string; data: string }): boolean {
   return picture && createHash('sha256').update(bytes).digest('hex').slice(0, 16) === l.hash;
 }
 
-export const DEFAULT_GUEST_RULES: GuestRules = { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 60, monitorOffMin: 0, rulesText: '' };
+const DEFAULT_GUEST_RULES: GuestRules = { minTopup: 0, confirmTopup: 0, expireDays: 0, loginIdleSec: 60, monitorOffMin: 0, rulesText: '' };
 
 export interface PcView {
   id: number;
@@ -288,7 +288,7 @@ export interface BonusTier {
 }
 
 /** Бонус за пополнение по ступеням: самая высокая подходящая; округление вниз до 100 сум */
-export function bonusOf(tiers: BonusTier[], amount: number): number {
+function bonusOf(tiers: BonusTier[], amount: number): number {
   const tier = [...tiers].sort((a, b) => b.from - a.from).find((t) => amount >= t.from);
   return tier ? Math.floor((amount * tier.percent) / (100 * ROUND_TO)) * ROUND_TO : 0;
 }
@@ -298,7 +298,7 @@ export function bonusOf(tiers: BonusTier[], amount: number): number {
  * всё — сгорел весь. Иначе пополнить, забрать обратно и оставить бонус себе можно было бы по кругу. Доля — вверх, чтобы
  * выдача мелкими частями её не обходила
  */
-export function burnedBonus(bonus: number, amount: number, cashable: number): number {
+function burnedBonus(bonus: number, amount: number, cashable: number): number {
   return cashable > 0 ? Math.min(bonus, Math.ceil((bonus * amount) / cashable)) : 0;
 }
 

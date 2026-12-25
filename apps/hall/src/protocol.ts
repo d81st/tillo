@@ -14,7 +14,7 @@ import { z } from 'zod';
 export const PROTOCOL_VERSION = 1;
 
 /** Что должно быть на экране компьютера */
-export const pcStateSchema = z.object({
+const pcStateSchema = z.object({
   /** Клуб — для экрана блокировки */
   club: z.string(),
   /** Имя компьютера в зале: «ПК 7» */

@@ -24,7 +24,7 @@ interface Row extends DbRow {
 const order = (a: Hardware['disks'][number], b: Hardware['disks'][number]) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.gb - b.gb);
 
 /** Чего программа на этот раз не узнала (драйвер видеокарты обновляется, диск ещё не отозвался) — то осталось прежним */
-export function known(next: Hardware, was: Hardware | null): Hardware {
+function known(next: Hardware, was: Hardware | null): Hardware {
   return {
     cpu: next.cpu || was?.cpu || '',
     gpu: next.gpu || was?.gpu || '',
@@ -34,7 +34,7 @@ export function known(next: Hardware, was: Hardware | null): Hardware {
 }
 
 /** Замена — только там, где известно и прежнее, и новое: впервые узнали видеокарту — это не подмена */
-export function replaced(was: Hardware, now: Hardware): boolean {
+function replaced(was: Hardware, now: Hardware): boolean {
   return (
     (was.cpu !== '' && was.cpu !== now.cpu) ||
     (was.gpu !== '' && was.gpu !== now.gpu) ||

@@ -7,10 +7,10 @@ import type { Db } from './db.js';
  */
 
 /** lost — связь пропала сама; power — выключили или перезагрузили из кассы; update — программа ПК обновлялась */
-export type BreakKind = 'lost' | 'power' | 'update';
+type BreakKind = 'lost' | 'power' | 'update';
 
 /** Одна запись истории. Компьютеры, пропавшие одновременно, — одной записью */
-export interface LinkBreak {
+interface LinkBreak {
   kind: BreakKind | 'kassa';
   from: number;
   /** Когда вернулся последний из них; null — кто-то до сих пор не на связи */
@@ -32,7 +32,7 @@ export interface LinkHistory {
 }
 
 /** Свободный компьютер вернулся быстрее — это обрыв; дольше — его, скорее всего, просто выключили */
-export const OFF_AFTER_MS = 30 * 60_000;
+const OFF_AFTER_MS = 30 * 60_000;
 /** Пропали почти одновременно: касса замечает пропажу пингом, поэтому моменты расходятся на секунды */
 const TOGETHER_MS = 15_000;
 const TOGETHER_PCS = 3;

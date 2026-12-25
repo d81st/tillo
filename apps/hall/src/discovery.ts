@@ -10,7 +10,7 @@ import { createSocket, type Socket } from 'node:dgram';
  * 20 в секунду, чтобы её нельзя было использовать для засорения сети.
  */
 
-export const DISCOVERY_PORT = 4791;
+const DISCOVERY_PORT = 4791;
 export const DISCOVERY_ASK = 'TILLO-HALL?';
 
 export interface DiscoveryReply {

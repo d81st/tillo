@@ -7,7 +7,7 @@ import { HallError } from './errors.js';
  * Зона — это несколько броней сразу: касса сама выбирает свободные компьютеры зоны. Деньги бронь не двигает: время продаётся, когда гость пришёл.
  */
 
-export type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'noshow';
+type BookingStatus = 'booked' | 'arrived' | 'cancelled' | 'noshow';
 
 export interface BookingView {
   id: number;

@@ -13,7 +13,7 @@ export interface Sealer {
   open(stored: string): string | null;
 }
 
-export const SEALED_PREFIX = 'sealed:v1:';
+const SEALED_PREFIX = 'sealed:v1:';
 
 export const isSealed = (v: string) => v.startsWith(SEALED_PREFIX);
 

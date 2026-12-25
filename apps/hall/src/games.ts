@@ -11,7 +11,7 @@ import { HallError } from './errors.js';
  * Компьютеры сами находят установленное в Steam и Epic — касса показывает найденное, добавить можно в один клик.
  */
 
-export type GameKind = 'steam' | 'epic' | 'exe';
+type GameKind = 'steam' | 'epic' | 'exe';
 
 export interface Game {
   id: number;

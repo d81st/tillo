@@ -22,8 +22,8 @@ export interface PcHardware {
 }
 
 /** С этих градусов видеокарты сбрасывают частоту, а диски — скорость: игра уже тормозит */
-export const HOT_GPU = 87;
-export const HOT_DISK = 70;
+const HOT_GPU = 87;
+const HOT_DISK = 70;
 
 export interface Heat {
   what: 'видеокарта' | 'диск';
@@ -47,7 +47,7 @@ const short = (s: string) =>
     .replace(/\s+/g, ' ')
     .trim();
 
-export const ram = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} ГБ`.replace('.', ',');
+const ram = (mb: number) => `${Math.round((mb / 1024) * 10) / 10} ГБ`.replace('.', ',');
 const disk = (d: Hardware['disks'][number]) => `${d.name}${d.gb ? `, ${d.gb} ГБ` : ''}`;
 
 export function hardwareLine(h: Hardware): string {

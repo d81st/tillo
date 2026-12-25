@@ -35,7 +35,7 @@ export interface ReleaseView {
 /** Строка для подписи выпуска: версия, хеш и размер файла — любое изменение файла или версии ломает подпись */
 export const releaseText = (m: Pick<ReleaseManifest, 'version' | 'sha256' | 'size'>) => `tillo-release|pc|${m.version}|${m.sha256}|${m.size}`;
 
-export function verifyRelease(publicKeyPem: string, m: Pick<ReleaseManifest, 'version' | 'sha256' | 'size' | 'signature'>): boolean {
+function verifyRelease(publicKeyPem: string, m: Pick<ReleaseManifest, 'version' | 'sha256' | 'size' | 'signature'>): boolean {
   try {
     return verify('sha256', Buffer.from(releaseText(m)), { key: createPublicKey(publicKeyPem), dsaEncoding: 'ieee-p1363' }, Buffer.from(m.signature, 'base64'));
   } catch {

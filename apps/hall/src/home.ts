@@ -21,7 +21,7 @@ export interface HallHome {
 /** Журнал больше 5 МБ — начинается заново, прежний остаётся рядом (.old) */
 export const LOG_LIMIT = 5_000_000;
 
-export function argValue(argv: string[], name: string): string | null {
+function argValue(argv: string[], name: string): string | null {
   const i = argv.indexOf(name);
   return i >= 0 && i + 1 < argv.length && !argv[i + 1].startsWith('--') ? argv[i + 1] : null;
 }

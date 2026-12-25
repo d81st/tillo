@@ -9,7 +9,7 @@ import type { ShiftView } from './hall.js';
 
 type Method = 'cash' | 'card' | 'other';
 type Source = 'time' | 'bar' | 'balance';
-export type ByMethod = Record<Method, number>;
+type ByMethod = Record<Method, number>;
 
 export interface ShiftReport {
   kind: 'X' | 'Z';

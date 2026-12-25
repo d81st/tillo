@@ -18,7 +18,7 @@ export interface MuxOptions {
   firstByteMs?: number;
 }
 
-export const isLoopback = (a: string | undefined): boolean => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
+const isLoopback = (a: string | undefined): boolean => a === '127.0.0.1' || a === '::1' || a === '::ffff:127.0.0.1';
 
 /** Куда переадресовать открытый запрос: https на тот же адрес. Хост берётся из самого запроса, лишние знаки отбрасываются */
 export function redirectResponse(first: Buffer): Buffer {
