@@ -128,7 +128,7 @@ class Screen {
       }
     }
     if (r.status === 401 && !path.startsWith('auth/')) {
-      await (this.refreshing ??= this.refresh().finally(() => (this.refreshing = null)));
+      await this.refresh();
       r = await this.send(path, input, key);
     }
     note(kind, performance.now() - t0);
@@ -143,9 +143,13 @@ class Screen {
   async login() {
     this.token = (await this.call('auth/login', { username: this.username, password: this.password }, 'вход')).token;
   }
-  async refresh() {
+  /** Одно на вкладку, как refreshToken экрана: второе обновление той же кукой сервер отклоняет (REFRESH_RACE) */
+  refresh() {
+    return (this.refreshing ??= this.renew().finally(() => (this.refreshing = null)));
+  }
+  async renew() {
     const r = await this.send('auth/refresh', {});
-    if (r.status !== 200) return problem(`обновление входа ${r.status}`);
+    if (r.status !== 200) return problem(`обновление входа ${r.status} ${JSON.parse(r.text || '{}').json?.data?.code ?? ''}`.trim());
     this.token = JSON.parse(r.text).json.token;
   }
   /** Прочитать то, что на экране; пришла перемена во время чтения — ещё раз после него */
