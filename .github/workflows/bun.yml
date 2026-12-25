@@ -1,0 +1,73 @@
+# Сайт на Bun — проверка рядом с Node.js (учебник, глава 75). На сайте по-прежнему Node.js: здесь каждую ночь та же версия кода собирается
+# в программу (bun compile), проходит все тесты API и час вечернего пика со сверкой касс, выкаткой и падением посреди продаж.
+# Отдельно от проверок отправки (ci.yml) намеренно: Render ждёт зелёных проверок, и сбой здесь не должен останавливать выкатку.
+# Вручную: gh api -X POST repos/d81st/tillo/actions/workflows/bun.yml/dispatches -f ref=main -f 'inputs[minutes]=60'
+name: Сайт на Bun — ночная проверка
+
+on:
+  schedule:
+    - cron: '41 21 * * *'
+  workflow_dispatch:
+    inputs:
+      minutes:
+        description: Минут вечернего пика
+        default: '60'
+
+permissions:
+  contents: read
+
+concurrency:
+  group: bun
+  cancel-in-progress: true
+
+env:
+  # Версию поднимаем сами, посмотрев, что изменилось: сборка в программу у Bun пока помечена как пробная
+  BUN: 1.5.0
+
+jobs:
+  tests:
+    name: Bun — тесты API в собранном виде
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services: &postgres
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: gameclub_test
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd pg_isready --health-interval 5s --health-timeout 5s --health-retries 20
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm i -g "bun@$BUN"
+      - name: Тесты API
+        env:
+          TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/gameclub_test
+        run: npm run test:bun -w @tillo/hub
+
+  peak:
+    name: Bun — вечерний пик со сверкой касс
+    runs-on: ubuntu-latest
+    timeout-minutes: 340
+    services: *postgres
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci && npm i -g "bun@$BUN"
+      - name: Сборка — обычная (миграции) и программой
+        run: npm run build -w @tillo/hub && npm run build:bun -w @tillo/hub
+      - name: Пик, выкатка, авария, сверка
+        env:
+          MINUTES: ${{ inputs.minutes || '60' }}
+          PGPASSWORD: postgres
+        run: |
+          psql -h localhost -U postgres -c 'CREATE ROLE tillo_app LOGIN' || true
+          RUN="$PWD/apps/hub/dist-bun/hub" CPU=0 CLUBS=20 SECONDS=60 PEAK=$((MINUTES * 60)) node scripts/load/evening-peak.mjs | tee -a "$GITHUB_STEP_SUMMARY"

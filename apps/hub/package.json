@@ -6,8 +6,10 @@
   "scripts": {
     "dev": "tsx watch src/index.ts",
     "build": "node scripts/build-server.mjs",
+    "build:bun": "bun compile --compile-in-place --tsconfig-override=./tsconfig.json --outfile dist-bun/hub src/index.ts",
     "start": "node dist/index.js",
     "test": "node --import tsx --test \"src/**/*.test.ts\" \"../../modules/**/*.test.ts\"",
+    "test:bun": "bun test --aot --timeout 120000 --tsconfig-override=./tsconfig.json src/api.test.ts",
     "typecheck": "tsc --noEmit",
     "db:migrate": "tsx src/db/migrate.ts",
     "db:migrate:prod": "node --enable-source-maps dist/migrate.js",

@@ -1,7 +1,9 @@
 // Вечерний пик со сверкой денег (учебник, глава 69): много клубов, у каждого два кассира и владелец с открытым пультом.
 //   вход всех разом → продажи, столы, долги → выкатка новой версии посреди продаж → авария сервера → сверка каждой кассы до сума
 //   CLUBS=20 SECONDS=30 CPU=0.15 DELAY=1 node scripts/load/evening-peak.mjs
+// PEAK — секунд на сам пик, если дольше остальных шагов (долгий прогон: память сервера печатается по ходу).
 // CPU — сколько ядра дать серверу (бесплатный Render — 0,15; 0 — без ограничения; нужен root и cgroup), DELAY — мс до базы в одну сторону.
+// RUN — чем запускать сервер (по умолчанию «node dist/index.js»), HUB — папка apps/hub другой сборки.
 // Сервер поднимает сам — собранный (`npm run build` в apps/hub), база tillo_peak создаётся заново в местном PostgreSQL.
 // Клиент ведёт себя как экран: живой канал и перечитывание по темам, ключ повтора, повтор при обрыве, обновление входа при 401.
 import { execFileSync, spawn } from 'node:child_process';
@@ -13,10 +15,12 @@ import { setup } from '../e2e/setup.mjs';
 
 const CLUBS = Number(process.env.CLUBS ?? 20);
 const SECONDS = Number(process.env.SECONDS ?? 30);
+const PEAK = Number(process.env.PEAK ?? SECONDS);
 const CPU = Number(process.env.CPU ?? 0.15);
 const DELAY = Number(process.env.DELAY ?? 1);
 const PG = process.env.PG ?? 'postgresql://postgres:postgres@localhost:5432';
-const HUB = fileURLToPath(new URL('../../apps/hub', import.meta.url));
+const HUB = process.env.HUB ?? fileURLToPath(new URL('../../apps/hub', import.meta.url));
+const [CMD, ...ARGS] = (process.env.RUN ?? 'node dist/index.js').split(' ');
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const jitter = (ms) => sleep(ms * (0.5 + Math.random()));
 const pick = (a) => a[Math.floor(Math.random() * a.length)];
@@ -56,7 +60,7 @@ const serverLog = [];
 const started = [];
 async function startServer() {
   const at = ++port;
-  const child = spawn('node', ['dist/index.js'], { cwd: HUB, env: { ...env, PORT: String(at) } });
+  const child = spawn(CMD, ARGS, { cwd: HUB, env: { ...env, PORT: String(at) } });
   started.push(child);
   for (const s of [child.stdout, child.stderr]) s.on('data', (d) => serverLog.push(...d.toString().split('\n').filter((l) => l && !/медленный запрос|"level":30|listening|shutting/.test(l))));
   const base = `http://127.0.0.1:${at}`;
@@ -312,7 +316,14 @@ await step('вход всех разом', async () => {
   await Promise.all(screens.map((s) => s.screen()));
 });
 const working = clubs.flatMap((c) => c.tills.map((t) => trade(c, t)));
-await step('пик', () => sleep(SECONDS * 1000));
+const memory = [];
+await step('пик', async () => {
+  for (let i = 0; i < 12; i++) {
+    await sleep((PEAK * 1000) / 12);
+    memory.push(memOf(server.child.pid));
+  }
+});
+if (PEAK > SECONDS) console.log(`  память по ходу, МБ: ${memory.join(' ')}`);
 await step('выкатка', async () => {
   // Как на Render: новая версия поднимается рядом, адрес переключается, старой — SIGTERM
   const old = server;

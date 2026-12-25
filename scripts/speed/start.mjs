@@ -2,6 +2,7 @@
 //   npm run build -w @tillo/hub && node scripts/speed/start.mjs            запуск: время до «слушаю порт», процессор, память
 //   VISIT=1 node scripts/speed/start.mjs                                   ещё и заход: пульт глазами администратора, пустой кеш браузера
 // CPU=0.1 — доля ядра (столько же секунд запуска, сколько в журнале Render; 0 — без ограничения; нужен root и cgroup), RUNS — сколько раз,
+// RUN — чем запускать сервер (по умолчанию «node dist/index.js»): так же меряется Bun (глава 75).
 // HUB — папка apps/hub другой копии проекта, чтобы сравнить «было» и «стало». База tillo_speed создаётся заново в местном PostgreSQL.
 import { execFileSync, spawn } from 'node:child_process';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
@@ -10,6 +11,7 @@ import { fileURLToPath } from 'node:url';
 import { setup } from '../e2e/setup.mjs';
 
 const HUB = process.env.HUB ?? fileURLToPath(new URL('../../apps/hub', import.meta.url));
+const RUN = process.env.RUN ?? 'node dist/index.js';
 const CPU = Number(process.env.CPU ?? 0.1);
 const RUNS = Number(process.env.RUNS ?? 3);
 const PG = process.env.PG ?? 'postgresql://postgres:postgres@localhost:5432';
@@ -40,7 +42,7 @@ let child;
 process.on('exit', () => child?.kill('SIGKILL'));
 async function start() {
   const since = performance.now();
-  child = spawn('sh', ['-c', `${CPU ? `echo $$ > ${CG}/cgroup.procs; ` : ''}exec node dist/index.js`], { cwd: HUB, env });
+  child = spawn('sh', ['-c', `${CPU ? `echo $$ > ${CG}/cgroup.procs; ` : ''}exec ${RUN}`], { cwd: HUB, env });
   let log = '';
   const up = await new Promise((done) => {
     for (const s of [child.stdout, child.stderr]) s.on('data', (d) => ((log = (log + d).slice(-5000)), log.includes('Backend listening') && done(true)));
